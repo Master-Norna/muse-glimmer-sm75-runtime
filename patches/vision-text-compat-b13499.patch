@@ -1,0 +1,98 @@
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 77c8ce8..25c87cb 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1190,6 +1190,24 @@ private:
+     // a new task can wait for a busy slot with the same prompt prefix and copy it, see find_donor()
+     bool can_share_prompt = false;
+ 
++    // The projector capability is not the presence of a media chunk.
++    // Keep the original exclusion unless explicitly enabled on this tested build.
++    bool vision_text_compat() const {
++        return mctx && std::getenv("LLAMA_EXPERIMENT_VISION_TEXT_COMPAT");
++    }
++
++    bool exact_text_tokens(const server_tokens & tokens) const {
++        return (!tokens.has_mtmd || vision_text_compat()) &&
++            tokens.n_media() == 0 && tokens.pos_next() == (llama_pos) tokens.size();
++    }
++
++    bool active_media() const {
++        return std::any_of(slots.begin(), slots.end(), [](const server_slot & slot) {
++            return slot.is_processing() && slot.task && slot.task->tokens.n_media() != 0;
++        });
++    }
++
++
+     // the memory has no partial copy: the donor splits its prompt at the end of the shared tokens, see n_tokens_split
+     bool share_prompt_exact = false;
+ 
+@@ -1680,7 +1698,7 @@ private:
+             } else if (params_base.n_cache_reuse > 0) {
+                 reason = "not compatible with --cache-reuse";
+             } else if (n_swa > 0 && !(std::getenv("LLAMA_EXPERIMENT_BOUNDED_SWA_FORK") &&
+-                    !ctx_dft && !mctx && n_swa_reuse == n_swa &&
++                    !ctx_dft && (!mctx || vision_text_compat()) && n_swa_reuse == n_swa &&
+                     ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_PART &&
+                     llama_uses_kv_rows(ctx_tgt))) {
+                 reason = "not supported with a sliding window, it needs --swa-full";
+@@ -2031,7 +2049,9 @@ private:
+ 
+     // a busy slot that the task can copy the start of its prompt from, call after the prompt cache update
+     server_slot_donor find_donor(const server_slot & slot, const server_task & task) {
+-        if (!can_share_prompt || !can_share_task(task)) {
++        if (!can_share_prompt || !can_share_task(task) ||
++                (n_swa > 0 && vision_text_compat() &&
++                    (!exact_text_tokens(task.tokens) || !exact_text_tokens(slot.prompt.tokens) || active_media()))) {
+             return {};
+         }
+ 
+@@ -2047,6 +2067,8 @@ private:
+             infos[i].can_donate = other.is_processing()
+                 && other.task->type == task.type
+                 && can_share_task(*other.task)
++                && (n_swa == 0 || !vision_text_compat() ||
++                    (exact_text_tokens(other.task->tokens) && exact_text_tokens(other.prompt.tokens)))
+                 && are_lora_equal(other.lora, task_loras);
+ 
+             const bool is_started = other.state != SLOT_STATE_IDLE && other.state != SLOT_STATE_WAIT_OTHER && other.state != SLOT_STATE_STARTED;
+@@ -2102,7 +2124,9 @@ private:
+                 // Refuse past-split checkpoint rollback and media; allow normal cold fallback.
+                 safe_donor = n_donor > 0 && n_donor == donor.prompt.n_tokens() &&
+                     n_donor < slot.task->n_tokens() && pos_next == n_donor &&
+-                    !donor.prompt.tokens.has_mtmd && !slot.task->tokens.has_mtmd &&
++                    exact_text_tokens(donor.prompt.tokens) && exact_text_tokens(slot.task->tokens) &&
++                    (!vision_text_compat() || (donor.task && exact_text_tokens(donor.task->tokens) &&
++                        exact_text_tokens(slot.prompt.tokens) && !active_media())) &&
+                     p_min >= 0 && p_min <= std::max(0, pos_next - n_swa + 1) &&
+                     p_max == pos_next - 1;
+                 SLT_INF(slot, "bounded_swa_fork: safe=%d n_donor=%d actual=%d min=%d max=%d end=%d\n",
+@@ -4135,7 +4159,8 @@ private:
+     void shadow_admission(const server_slot & candidate) {
+         if (!std::getenv("LLAMA_EXPERIMENT_ADMISSION_SHADOW")) { return; }
+         if (!params_base.kv_unified || params_base.ctx_shift || params_base.kv_unified_preempt ||
+-                params_base.n_cache_reuse || spec || mctx || !can_share_prompt || !share_prompt_exact ||
++                params_base.n_cache_reuse || spec || (mctx && !vision_text_compat()) ||
++                (vision_text_compat() && active_media()) || !can_share_prompt || !share_prompt_exact ||
+                 n_swa <= 0 || n_swa_reuse != n_swa || !llama_get_causal_attn(ctx_tgt)) {
+             SLT_INF(candidate, "%s\n", "admission_shadow: unsupported configuration");
+             return;
+@@ -4477,7 +4502,7 @@ private:
+         if (std::getenv("LLAMA_EXPERIMENT_UNIFIED_MIXED_QOS") &&
+                 slots.size() == qos_last.size() && qos_room >= 2 &&
+                 params_base.cont_batching && params_base.kv_unified &&
+-                !spec && !ctx_dft && !mctx && !params_base.ctx_shift &&
++                !spec && !ctx_dft && (!mctx || vision_text_compat()) && !params_base.ctx_shift &&
+                 params_base.n_cache_reuse == 0 &&
+                 llama_get_causal_attn(ctx_tgt)) {
+             ++qos_epoch;
+@@ -4499,7 +4524,8 @@ private:
+                     continue;
+                 }
+                 if (!slot.task || slot.task->type != SERVER_TASK_TYPE_COMPLETION ||
+-                        slot.task->tokens.has_mtmd || slot.task->tokens.n_media() != 0 ||
++                        !exact_text_tokens(slot.task->tokens) ||
++                        (vision_text_compat() && !exact_text_tokens(slot.prompt.tokens)) ||
+                         slot.task->is_stateless() || slot.task->is_parent() || slot.task->is_child() ||
+                         slot.task->n_tokens_shared != 0 || slot.task->params.n_cache_reuse != 0 ||
+                         !slot.can_split() || lora_all_alora(slot.lora) ||

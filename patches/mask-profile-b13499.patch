@@ -1,0 +1,76 @@
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -6,6 +6,8 @@
+ #include "llama-context.h"
+ 
+ #include <algorithm>
++#include <atomic>
++#include <cstdlib>
+ #include <cassert>
+ #include <cmath>
+ #include <cstring>
+@@ -1920,6 +1922,21 @@
+ }
+ 
+ void llama_kv_cache::set_input_attn_mask(const llm_attn_mask & attn_mask, const llama_ubatch * ubatch, bool causal_attn) const {
++
++    // Opt-in, sample a bounded fraction of mask builds. This does not record tokens,
++    // sequence identities or user content. Measurement overhead is reported separately.
++    static const uint64_t profile_every = []() -> uint64_t {
++        const char * v = std::getenv("LLAMA_EXPERIMENT_MASK_PROFILE_SAMPLE");
++        if (!v || !*v || *v == '-') return 0;
++        char * end = nullptr;
++        const auto n = std::strtoull(v, &end, 10);
++        return end && *end == '\0' ? n : 0;
++    }();
++    static std::atomic<uint64_t> profile_seq[2]{}; // sample global and sliding pools separately
++    const bool profile = profile_every && profile_seq[n_swa != 0].fetch_add(1, std::memory_order_relaxed) % profile_every == 0;
++    const int64_t profile_start = profile ? ggml_time_us() : 0;
++    int64_t profile_rows_us = 0;
++
+     // fill the cell rows of each slice
+     if (attn_mask.rows && attn_mask.rows->buffer) {
+         GGML_ASSERT(ggml_backend_buffer_is_host(attn_mask.rows->buffer));
+@@ -1932,6 +1949,7 @@
+         int32_t * data = (int32_t *) attn_mask.rows->data;
+ 
+         cells.get_seq_cells(get_kv_rows_slices(*ubatch, n_slices, n_swa, swa_type), data, n_rows);
++        if (profile) profile_rows_us = ggml_time_us() - profile_start;
+     }
+ 
+     // the mask is left unallocated when the graph only stores K/V without attending
+@@ -1986,6 +2004,34 @@
+             set_input_attn_mask_impl<float>(args, (float *) dst->data, causal_attn);
+         }
+ 
++
++        if (profile) {
++            const auto fill_end = ggml_time_us();
++            int64_t valid_rows = -1;
++            if (rows) {
++                valid_rows = 0;
++                const auto n = n_kv*n_stream;
++                for (int64_t i = 0; i < n; ++i) valid_rows += rows[i] >= 0;
++            }
++            uint32_t q_count[LLAMA_MAX_SEQ] = {};
++            bool single_owner_query = true;
++            for (uint32_t i = 0; i < n_tokens; ++i) {
++                single_owner_query &= ubatch->n_seq_id[i] == 1;
++                if (ubatch->n_seq_id[i] == 1) q_count[ubatch->seq_id[i][0]]++;
++            }
++            uint32_t qmin = n_tokens, qmax = 0;
++            for (auto q : q_count) if (q) { qmin = std::min(qmin, q); qmax = std::max(qmax, q); }
++            if (!single_owner_query || !qmax) qmin = qmax = 0;
++            const auto high_water = this->n_stream == 1 ? v_cells[0].used_max_p1() : 0;
++            const auto overhead_us = ggml_time_us() - fill_end;
++            LLAMA_LOG_INFO("mask_profile swa=%u q=%u seqs=%u qmin=%u qmax=%u rows=%lld slices=%lld "
++                           "valid_rows=%lld high_water=%u cache_streams=%u rowlist=%d raw_bytes=%zu row_build_us=%lld mask_fill_us=%lld observation_us=%lld\n",
++                           n_swa, n_tokens, ubatch->n_seqs_unq, qmin, qmax,
++                           (long long) n_kv, (long long) n_stream, (long long) valid_rows,
++                           high_water, this->n_stream, rows != nullptr, ggml_nbytes(dst), (long long) profile_rows_us,
++                           (long long) (fill_end - profile_start - profile_rows_us), (long long) overhead_us);
++        }
++
+         //const int64_t t_end = ggml_time_us();
+ 
+         //LLAMA_LOG_ERROR("%s: kq mask time: %0.3f ms\n", __func__, (t_end - t_start)/1000.0);

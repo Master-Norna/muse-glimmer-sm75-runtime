@@ -1,0 +1,13 @@
+# Equal-budget 425K branch comparison (2026-12-21)
+
+Same two physical 2080 Ti, pinned Glimmer INT4, Q4_1 K/V, bounded SWA, no draft or vision, 1,048,576 aggregate token capacity (two independent 524288 each vs dual unified 1048576). Both slots fully restored from exact same existing 425247-token 1.854 GB synthetic snapshot before each pair. No cold tasks; short arrives 0.8s after long. 425172/425187 actual input tokens, 424656 cached in all eight requests. All eight exact expected outputs and stop; answer hashes across corresponding arms identical. Three of four reasoning hashes/counts identical; LONG2 remaining 347 vs346 tokens and reasoning differed.
+
+| Mode | Short wall s | Long wall s | Pair makespan s | Sum GPU allocation MiB |
+|---|---:|---:|---:|---:|
+| two independent replicas | 12.843 / 12.815 | 41.266 / 41.799 | 41.290 / 41.820 | 35346 |
+| dual unified both warm slots | 25.983 / 26.136 | 60.248 / 60.521 | 60.272 / 60.542 | 29494 |
+
+Mean short reduction 50.8%, makespan 31.2%. Restore ~2.77-3.77s per slot both arms; excludes setup but equal work, no artificial cold baseline. Replicas consume 5852 MiB more, still fit spare cards. Native dual unified log: per-slot maximum 1048576, aggregate KV capacity 1048576; both 425K fit. 94K comparison previously ~24% makespan reduction, so this strengthens but does not generalize to all workloads; sequential long-only may favor dual compute.
+
+## Next hypothesis: bounded-SWA exact live fork (no production change)
+Pinned source server-context.cpp L1675-1677 disables sharing because shared cells allegedly cannot be reclaimed. However llama-kv-cache.cpp L1079-1116 already checks *all* sequence IDs for SWA masking before reclaim; apply_ubatch L1182-1233 records all removed owners and preserves contiguous seq position interval. ISWA seq_cp forwards both global/SWA, unified cache seq_cp is metadata-only. Therefore guard may be stale, but correctness of server-level reuse is not proven. Exact split experiment opt-in only, no draft/media, partial-removal support, no cache/context shift, native unified. Force donor_exact and allow donation only at live exact prefix boundary, with all predecessor positions in bounded window and max position matching end, not checkpoint rollback. Native default unchanged. Tests must check positive concurrent cold same-prefix and refusals after old fork boundary, actual min/max, long decode > window to reclaim shared rows, answer correctness, and compare independent cold controls. If feature fails, never force enable without investigating. Sources pinned at 79513e8fbb9d1d668b5d5f085789576aa077b061.

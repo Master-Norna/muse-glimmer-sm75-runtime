@@ -1,0 +1,82 @@
+1797915310.419468 host llama-server[998083]: 0.16.915.436 I slot shadow_admis: id  0 | task 2 | admission_shadow: active=1 global=0/524288 reserve=87885 bound=87885 swa_bound=2560/8704 owned=0 shared=0 cached=0 decision=fit
+1797915384.878307 host llama-server[998083]: 1.31.372.389 I slot start_waitin: id  1 | task 4 | copying the first 83502 tokens of the prompt from slot 0 (n_have = 0, n_wait = 83502)
+1797915387.019359 host llama-server[998083]: 1.33.515.130 I slot shadow_admis: id  1 | task 4 | admission_shadow: active=2 global=85550/524288 reserve=6718 bound=92268 swa_bound=4608/8704 owned=83502 shared=83502 cached=83502 decision=fit
+1797915401.638715 host llama-server[998083]: 1.48.134.597 I slot      release: id  0 | task 2 | stop processing: n_tokens = 87482, truncated = 0
+1797915401.741447 host llama-server[998083]: 1.48.237.294 I slot      release: id  1 | task 4 | stop processing: n_tokens = 87482, truncated = 0
+1797915402.304710 host llama-server[998083]: 1.48.800.516 I slot shadow_admis: id  0 | task 162 | admission_shadow: active=1 global=91326/524288 reserve=1069 bound=92395 swa_bound=2560/8704 owned=87346 shared=83502 cached=87346 decision=fit
+1797915403.144873 host llama-server[998083]: 1.49.640.671 I slot shadow_admis: id  1 | task 174 | admission_shadow: active=2 global=91243/524288 reserve=1559 bound=92802 swa_bound=4608/8704 owned=87346 shared=83502 cached=87346 decision=fit
+1797915408.687062 host llama-server[998083]: 1.55.182.965 I slot      release: id  1 | task 174 | stop processing: n_tokens = 87476, truncated = 0
+1797915418.677240 host llama-server[998083]: 2.05.173.100 I slot      release: id  0 | task 162 | stop processing: n_tokens = 87750, truncated = 0
+1797915419.065106 host llama-server[998083]: 2.05.560.901 I slot shadow_admis: id  0 | task 526 | admission_shadow: active=1 global=91320/524288 reserve=1059 bound=92379 swa_bound=2560/8704 owned=87346 shared=83502 cached=87346 decision=fit
+1797915419.894321 host llama-server[998083]: 2.06.390.139 I slot shadow_admis: id  1 | task 538 | admission_shadow: active=2 global=91232/524288 reserve=1555 bound=92787 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915426.428150 host llama-server[998083]: 2.12.924.013 I slot      release: id  1 | task 538 | stop processing: n_tokens = 87492, truncated = 0
+1797915433.312657 host llama-server[998083]: 2.19.808.532 I slot      release: id  0 | task 526 | stop processing: n_tokens = 87683, truncated = 0
+1797915433.679774 host llama-server[998083]: 2.20.175.610 I slot shadow_admis: id  0 | task 833 | admission_shadow: active=1 global=91335/524288 reserve=545 bound=91880 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915434.518000 host llama-server[998083]: 2.21.013.523 I slot shadow_admis: id  1 | task 846 | admission_shadow: active=2 global=91230/524288 reserve=1048 bound=92278 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915456.884147 host llama-server[998083]: 2.43.380.034 I slot      release: id  1 | task 1055 | stop processing: n_tokens = 87627, truncated = 0
+1797915457.110903 host llama-server[998083]: 2.43.606.754 I slot      release: id  0 | task 1045 | stop processing: n_tokens = 87641, truncated = 0
+1797915457.476115 host llama-server[998083]: 2.43.971.949 I slot shadow_admis: id  0 | task 1276 | admission_shadow: active=1 global=91470/524288 reserve=591 bound=92061 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915458.291749 host llama-server[998083]: 2.44.787.574 I slot shadow_admis: id  1 | task 1285 | admission_shadow: active=2 global=91272/524288 reserve=1098 bound=92370 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915467.443317 host llama-server[998083]: 2.53.939.170 I slot      release: id  0 | task 1276 | stop processing: n_tokens = 87602, truncated = 0
+1797915467.908953 host llama-server[998083]: 2.54.404.828 I slot      release: id  1 | task 1285 | stop processing: n_tokens = 87605, truncated = 0
+1797915468.267607 host llama-server[998083]: 2.54.763.438 I slot shadow_admis: id  0 | task 1470 | admission_shadow: active=1 global=91448/524288 reserve=593 bound=92041 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915469.109081 host llama-server[998083]: 2.55.604.868 I slot shadow_admis: id  1 | task 1480 | admission_shadow: active=2 global=91275/524288 reserve=1099 bound=92374 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915477.458369 host llama-server[998083]: 3.03.954.196 I slot      release: id  0 | task 1470 | stop processing: n_tokens = 87589, truncated = 0
+1797915479.811910 host llama-server[998083]: 3.06.307.763 I slot      release: id  1 | task 1480 | stop processing: n_tokens = 87638, truncated = 0
+1797915480.168503 host llama-server[998083]: 3.06.664.337 I slot shadow_admis: id  0 | task 1696 | admission_shadow: active=1 global=91481/524288 reserve=557 bound=92038 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915481.010978 host llama-server[998083]: 3.07.506.816 I slot shadow_admis: id  1 | task 1708 | admission_shadow: active=2 global=91241/524288 reserve=1061 bound=92302 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915487.959699 host llama-server[998083]: 3.14.455.570 I slot      release: id  0 | task 1696 | stop processing: n_tokens = 87528, truncated = 0
+1797915488.428039 host llama-server[998083]: 3.14.923.861 I slot      release: id  1 | task 1708 | stop processing: n_tokens = 87528, truncated = 0
+1797915488.783505 host llama-server[998083]: 3.15.279.330 I slot shadow_admis: id  0 | task 1850 | admission_shadow: active=1 global=91371/524288 reserve=577 bound=91948 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915489.602888 host llama-server[998083]: 3.16.098.689 I slot shadow_admis: id  1 | task 1860 | admission_shadow: active=2 global=91259/524288 reserve=1083 bound=92342 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915498.316354 host llama-server[998083]: 3.24.812.249 I slot      release: id  0 | task 1850 | stop processing: n_tokens = 87578, truncated = 0
+1797915499.287383 host llama-server[998083]: 3.25.783.239 I slot      release: id  1 | task 1860 | stop processing: n_tokens = 87592, truncated = 0
+1797915499.652055 host llama-server[998083]: 3.26.147.876 I slot shadow_admis: id  0 | task 2046 | admission_shadow: active=1 global=91435/524288 reserve=545 bound=91980 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915500.471309 host llama-server[998083]: 3.26.967.143 I slot shadow_admis: id  1 | task 2058 | admission_shadow: active=2 global=91229/524288 reserve=1049 bound=92278 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915507.466274 host llama-server[998083]: 3.33.962.132 I slot      release: id  1 | task 2058 | stop processing: n_tokens = 87509, truncated = 0
+1797915507.822664 host llama-server[998083]: 3.34.318.509 I slot shadow_admis: id  0 | task 2193 | admission_shadow: active=1 global=91352/524288 reserve=543 bound=91895 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915508.648530 host llama-server[998083]: 3.35.144.362 I slot shadow_admis: id  1 | task 2205 | admission_shadow: active=2 global=91227/524288 reserve=1047 bound=92274 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915516.668983 host llama-server[998083]: 3.43.164.806 I slot      release: id  0 | task 2193 | stop processing: n_tokens = 87535, truncated = 0
+1797915516.895360 host llama-server[998083]: 3.43.391.231 I slot      release: id  1 | task 2205 | stop processing: n_tokens = 87529, truncated = 0
+1797915517.249367 host llama-server[998083]: 3.43.745.185 I slot shadow_admis: id  0 | task 2362 | admission_shadow: active=1 global=91372/524288 reserve=557 bound=91929 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915518.070578 host llama-server[998083]: 3.44.566.392 I slot shadow_admis: id  1 | task 2373 | admission_shadow: active=2 global=91240/524288 reserve=1062 bound=92302 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915524.020071 host llama-server[998083]: 3.50.515.936 I slot      release: id  0 | task 2362 | stop processing: n_tokens = 87505, truncated = 0
+1797915524.450681 host llama-server[998083]: 3.50.946.543 I slot      release: id  1 | task 2373 | stop processing: n_tokens = 87505, truncated = 0
+1797915524.806635 host llama-server[998083]: 3.51.302.468 I slot shadow_admis: id  0 | task 2492 | admission_shadow: active=1 global=91348/524288 reserve=550 bound=91898 swa_bound=2560/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915525.650240 host llama-server[998083]: 3.52.146.042 I slot shadow_admis: id  1 | task 2504 | admission_shadow: active=2 global=91234/524288 reserve=1054 bound=92288 swa_bound=4608/8704 owned=87345 shared=83502 cached=87345 decision=fit
+1797915533.170737 host llama-server[998083]: 3.59.666.621 I slot      release: id  0 | task 2492 | stop processing: n_tokens = 87531, truncated = 0
+1797915609.612995 host llama-server[998083]: 5.16.107.138 I slot start_waitin: id  1 | task 2707 | copying the first 83502 tokens of the prompt from slot 0 (n_have = 704, n_wait = 83502)
+1797915611.786622 host llama-server[998083]: 5.18.282.426 I slot shadow_admis: id  1 | task 2707 | admission_shadow: active=2 global=85550/524288 reserve=6720 bound=92270 swa_bound=4608/8704 owned=83502 shared=83502 cached=83502 decision=fit
+1797915626.883129 host llama-server[998083]: 5.33.378.999 I slot      release: id  0 | task 2704 | stop processing: n_tokens = 87486, truncated = 0
+1797915626.987812 host llama-server[998083]: 5.33.483.690 I slot      release: id  1 | task 2707 | stop processing: n_tokens = 87486, truncated = 0
+1797915627.397210 host llama-server[998083]: 5.33.893.029 I slot shadow_admis: id  0 | task 2867 | admission_shadow: active=1 global=87486/524288 reserve=87181 bound=174667 swa_bound=2560/8704 owned=704 shared=704 cached=704 decision=fit
+1797915700.920226 host llama-server[998083]: 6.47.414.163 I slot start_waitin: id  1 | task 2870 | copying the first 83502 tokens of the prompt from slot 0 (n_have = 704, n_wait = 83502)
+1797915703.117485 host llama-server[998083]: 6.49.613.304 I slot shadow_admis: id  1 | task 2870 | admission_shadow: active=2 global=85550/524288 reserve=6718 bound=92268 swa_bound=4608/8704 owned=83502 shared=83502 cached=83502 decision=fit
+1797915717.829489 host llama-server[998083]: 7.04.325.313 I slot      release: id  0 | task 2867 | stop processing: n_tokens = 87482, truncated = 0
+1797915717.936083 host llama-server[998083]: 7.04.431.888 I slot      release: id  1 | task 2870 | stop processing: n_tokens = 87482, truncated = 0
+1797915718.556424 host llama-server[998083]: 7.05.043.204 I slot shadow_admis: id  0 | task 3031 | admission_shadow: active=1 global=0/524288 reserve=52438 bound=52438 swa_bound=2560/8704 owned=0 shared=0 cached=0 decision=fit
+1797915730.879497 host llama-server[998083]: 7.17.375.400 I slot shadow_admis: id  3 | task 3043 | admission_shadow: active=2 global=16530/524288 reserve=36571 bound=53101 swa_bound=3223/8704 owned=0 shared=0 cached=0 decision=fit
+1797915731.674876 host llama-server[998083]: 7.18.170.777 I slot shadow_admis: id  2 | task 3035 | admission_shadow: active=3 global=16740/524288 reserve=63799 bound=80539 swa_bound=5271/8704 owned=0 shared=0 cached=0 decision=fit
+1797915750.074336 host llama-server[998083]: 7.36.570.295 I slot      release: id  3 | task 3043 | stop processing: n_tokens = 522, truncated = 0
+1797915778.082996 host llama-server[998083]: 8.04.576.732 I slot start_waitin: id  1 | task 3034 | copying the first 51152 tokens of the prompt from slot 0 (n_have = 0, n_wait = 51152)
+1797915778.115160 host llama-server[998083]: 8.04.610.979 I slot shadow_admis: id  1 | task 3034 | admission_shadow: active=3 global=57390/524288 reserve=28294 bound=85684 swa_bound=6656/8704 owned=51152 shared=51152 cached=51152 decision=fit
+1797915816.394642 host llama-server[998083]: 8.42.890.565 I slot      release: id  0 | task 3031 | stop processing: n_tokens = 52271, truncated = 0
+1797915816.508179 host llama-server[998083]: 8.43.004.083 I slot      release: id  1 | task 3034 | stop processing: n_tokens = 56271, truncated = 0
+1797915817.072833 host llama-server[998083]: 8.43.568.318 I slot      release: id  2 | task 3035 | stop processing: n_tokens = 27275, truncated = 0
+1797915817.416337 host llama-server[998083]: 8.43.909.041 I slot shadow_admis: id  0 | task 3293 | admission_shadow: active=1 global=0/524288 reserve=42437 bound=42437 swa_bound=2560/8704 owned=0 shared=0 cached=0 decision=fit
+1797915829.707394 host llama-server[998083]: 8.56.203.290 I slot shadow_admis: id  3 | task 3305 | admission_shadow: active=2 global=16530/524288 reserve=26554 bound=43084 swa_bound=3207/8704 owned=0 shared=0 cached=0 decision=fit
+1797915830.502237 host llama-server[998083]: 8.56.998.104 I slot shadow_admis: id  1 | task 3296 | admission_shadow: active=3 global=16740/524288 reserve=75781 bound=92521 swa_bound=5255/8704 owned=0 shared=0 cached=0 decision=fit
+1797915831.009946 host llama-server[998083]: 8.57.505.815 I slot shadow_admis: id  2 | task 3298 | admission_shadow: active=4 global=17044/524288 reserve=101114 bound=118158 swa_bound=7303/8704 owned=0 shared=0 cached=0 decision=fit
+1797915848.114967 host llama-server[998083]: 9.14.610.679 I slot      release: id  3 | task 3305 | stop processing: n_tokens = 500, truncated = 0
+1797915954.400868 host llama-server[998083]: 11.00.896.774 I slot      release: id  0 | task 3293 | stop processing: n_tokens = 42267, truncated = 0
+1797915955.983573 host llama-server[998083]: 11.02.479.530 I slot      release: id  2 | task 3298 | stop processing: n_tokens = 25467, truncated = 0
+1797915956.378649 host llama-server[998083]: 11.02.874.574 I slot      release: id  1 | task 3296 | stop processing: n_tokens = 49289, truncated = 0
+1797915956.788008 host llama-server[998083]: 11.03.281.180 I slot shadow_admis: id  0 | task 3568 | admission_shadow: active=1 global=0/524288 reserve=56438 bound=56438 swa_bound=2560/8704 owned=0 shared=0 cached=0 decision=fit
+1797915969.082816 host llama-server[998083]: 11.15.578.713 I slot shadow_admis: id  3 | task 3580 | admission_shadow: active=2 global=16530/524288 reserve=40571 bound=57101 swa_bound=3223/8704 owned=0 shared=0 cached=0 decision=fit
+1797915969.878863 host llama-server[998083]: 11.16.374.755 I slot shadow_admis: id  2 | task 3572 | admission_shadow: active=3 global=16740/524288 reserve=67799 bound=84539 swa_bound=5271/8704 owned=0 shared=0 cached=0 decision=fit
+1797915988.300597 host llama-server[998083]: 11.34.796.106 I slot      release: id  3 | task 3580 | stop processing: n_tokens = 522, truncated = 0
+1797916016.331569 host llama-server[998083]: 12.02.825.415 I slot start_waitin: id  1 | task 3571 | copying the first 51152 tokens of the prompt from slot 0 (n_have = 0, n_wait = 51152)
+1797916020.076392 host llama-server[998083]: 12.06.572.208 I slot shadow_admis: id  1 | task 3571 | admission_shadow: active=3 global=61486/524288 reserve=24198 bound=85684 swa_bound=6656/8704 owned=51152 shared=51152 cached=51152 decision=fit
+1797916053.629356 host llama-server[998083]: 12.40.125.228 I slot      release: id  0 | task 3568 | stop processing: n_tokens = 56271, truncated = 0
+1797916053.924384 host llama-server[998083]: 12.40.420.228 I slot      release: id  1 | task 3571 | stop processing: n_tokens = 52277, truncated = 0
+1797916054.564453 host llama-server[998083]: 12.41.060.172 I slot      release: id  2 | task 3572 | stop processing: n_tokens = 27283, truncated = 0

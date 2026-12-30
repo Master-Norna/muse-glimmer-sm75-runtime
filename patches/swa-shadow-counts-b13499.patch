@@ -1,0 +1,162 @@
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+index 129bb6d..7119a82 100644
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -1035,6 +1035,81 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
+ 
+         const auto & cells = v_cells[seq_to_stream[seq_id]];
+ 
++        const auto can_use_cell = [&](uint32_t idx) {
++        // can we use this cell? either:
++        //  - the cell is empty
++        //  - the cell is occupied only by one sequence:
++        //    - (disabled) mask causally, if the sequence is the same as the one we are inserting
++        //    - mask SWA, using current max pos for that sequence in the cache
++        //                always insert in the cell with minimum pos
++        //  - the cell is shared by several sequences (e.g. after llama_memory_seq_cp in a unified cache):
++        //    - mask SWA, the cell must be masked for all of its sequences
++        bool can_use = cells.is_empty(idx);
++
++        if (!can_use && cells.seq_count(idx) == 1) {
++            const llama_pos pos_cell = cells.pos_get(idx);
++
++            // (disabled) causal mask
++            // note: it's better to purge any "future" tokens beforehand
++            //if (cells.seq_has(idx, seq_id)) {
++            //    can_use = pos_cell >= pos;
++            //}
++
++            if (!can_use) {
++                const llama_seq_id seq_id_cell = cells.seq_get(idx);
++
++                // SWA mask
++                if (llama_hparams::is_masked_swa(n_swa, swa_type, pos_cell, cells.seq_pos_max(seq_id_cell) + 1)) {
++                    can_use = true;
++                }
++            }
++        } else if (!can_use && n_swa > 0 && swa_type != LLAMA_SWA_TYPE_NONE) {
++            const llama_pos pos_cell = cells.pos_get(idx);
++            const auto &    seq_set  = cells.seq_get_all(idx);
++
++            // SWA mask
++            can_use = true;
++
++            for (uint32_t seq_id_cell = 0; seq_id_cell < LLAMA_MAX_SEQ; ++seq_id_cell) {
++                if (seq_set.test(seq_id_cell) &&
++                    !llama_hparams::is_masked_swa(n_swa, swa_type, pos_cell, cells.seq_pos_max(seq_id_cell) + 1)) {
++                    can_use = false;
++                    break;
++                }
++            }
++        }
++            return can_use;
++        };
++
++        // Opt-in sampling of the same transactional cell snapshot used below.
++        static const bool shadow_enabled = [] {
++            const char * value = getenv("LLAMA_SWA_SHADOW_COUNTS");
++            return value && value[0] == '1' && value[1] == '\0';
++        }();
++        static thread_local uint64_t shadow_attempt = 0;
++        const uint64_t attempt = shadow_enabled && n_swa > 0 &&
++                swa_type != LLAMA_SWA_TYPE_NONE && n_stream == 1 ? ++shadow_attempt : 0;
++        const bool sample = attempt != 0 && (attempt <= 8 || attempt % 128 == 0);
++        uint32_t empty = 0, reclaimable = 0, protected_rows = 0;
++        if (sample) {
++            for (uint32_t idx = 0; idx < cells.size(); ++idx) {
++                if (cells.is_empty(idx)) {
++                    ++empty;
++                } else if (can_use_cell(idx)) {
++                    ++reclaimable;
++                } else {
++                    ++protected_rows;
++                }
++            }
++        }
++        const auto report_shadow = [&](const char * outcome, uint32_t tested) {
++            if (sample) {
++                LLAMA_LOG_INFO("swa_shadow: attempt=%llu stream=%u first_seq=%d sequences=%u size=%u empty=%u reclaimable_nonempty=%u protected=%u incoming=%u cont=%d outcome=%s tested=%u\n",
++                        (unsigned long long) attempt, res.strm[s], (int) seq_id, ubatch.n_seqs_unq,
++                        (unsigned) cells.size(), empty, reclaimable, protected_rows, n_tokens, int(cont), outcome, tested);
++            }
++        };
++
+         uint32_t head_cur = v_heads[seq_to_stream[seq_id]];
+ 
+         // if we have enough unused cells before the current head ->
+@@ -1045,6 +1120,7 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
+ 
+         if (n_tokens > cells.size()) {
+             LLAMA_LOG_ERROR("%s: n_tokens = %d > size = %u\n", __func__, n_tokens, cells.size());
++            report_shadow("request_exceeds_pool", 0);
+             return { };
+         }
+ 
+@@ -1070,48 +1146,7 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
+                 //const llama_pos    pos    = ubatch.pos[i];
+                 //const llama_seq_id seq_id = ubatch.seq_id[i][0];
+ 
+-                // can we use this cell? either:
+-                //  - the cell is empty
+-                //  - the cell is occupied only by one sequence:
+-                //    - (disabled) mask causally, if the sequence is the same as the one we are inserting
+-                //    - mask SWA, using current max pos for that sequence in the cache
+-                //                always insert in the cell with minimum pos
+-                //  - the cell is shared by several sequences (e.g. after llama_memory_seq_cp in a unified cache):
+-                //    - mask SWA, the cell must be masked for all of its sequences
+-                bool can_use = cells.is_empty(idx);
+-
+-                if (!can_use && cells.seq_count(idx) == 1) {
+-                    const llama_pos pos_cell = cells.pos_get(idx);
+-
+-                    // (disabled) causal mask
+-                    // note: it's better to purge any "future" tokens beforehand
+-                    //if (cells.seq_has(idx, seq_id)) {
+-                    //    can_use = pos_cell >= pos;
+-                    //}
+-
+-                    if (!can_use) {
+-                        const llama_seq_id seq_id_cell = cells.seq_get(idx);
+-
+-                        // SWA mask
+-                        if (llama_hparams::is_masked_swa(n_swa, swa_type, pos_cell, cells.seq_pos_max(seq_id_cell) + 1)) {
+-                            can_use = true;
+-                        }
+-                    }
+-                } else if (!can_use && n_swa > 0 && swa_type != LLAMA_SWA_TYPE_NONE) {
+-                    const llama_pos pos_cell = cells.pos_get(idx);
+-                    const auto &    seq_set  = cells.seq_get_all(idx);
+-
+-                    // SWA mask
+-                    can_use = true;
+-
+-                    for (uint32_t seq_id_cell = 0; seq_id_cell < LLAMA_MAX_SEQ; ++seq_id_cell) {
+-                        if (seq_set.test(seq_id_cell) &&
+-                            !llama_hparams::is_masked_swa(n_swa, swa_type, pos_cell, cells.seq_pos_max(seq_id_cell) + 1)) {
+-                            can_use = false;
+-                            break;
+-                        }
+-                    }
+-                }
++                const bool can_use = can_use_cell(idx);
+ 
+                 if (can_use) {
+                     res.idxs[s].push_back(idx);
+@@ -1132,14 +1167,17 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
+ 
+             if (n_tested >= cells.size()) {
+                 //LLAMA_LOG_ERROR("%s: failed to find a slot for %d tokens\n", __func__, n_tokens);
++                report_shadow("search_exhausted", n_tested);
+                 return { };
+             }
+         }
+ 
+         // we didn't find a suitable slot - return empty result
+         if (res.idxs[s].size() < n_tokens) {
++            report_shadow("short_placement", n_tested);
+             return { };
+         }
++        report_shadow("found", n_tested);
+     }
+ 
+     assert(res.s1 >= res.s0);

@@ -1,0 +1,147 @@
+diff --git a/include/llama.h b/include/llama.h
+index a827f52..8b5de74 100644
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -840,6 +840,13 @@ extern "C" {
+                  llama_pos p1,
+                        int d);
+ 
++    // Experimental read-only snapshot of unified ISWA global rows at a server safe point.
++    // Returns false for unsupported memory or non-contiguous sequence positions.
++    LLAMA_API bool llama_memory_iswa_global_snapshot(
++            llama_memory_t mem, llama_seq_id seq_id,
++            uint32_t * capacity, uint32_t * occupied,
++            uint32_t * owned, uint32_t * shared, uint32_t * swa_capacity);
++
+     // Returns the smallest position present in the memory for the specified sequence
+     // This is typically non-zero only for SWA caches
+     // Note that all positions in the range [pos_min, pos_max] are guaranteed to be present in the memory
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 454d4fe..e56693c 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -7,6 +7,7 @@
+ #include "llama-batch.h"
+ #include "llama-io.h"
+ #include "llama-memory.h"
++#include "llama-kv-cache-iswa.h"
+ #include "llama-mmap.h"
+ #include "llama-model.h"
+ #include "llama-moe-cache.h"
+@@ -5371,6 +5372,38 @@ void llama_memory_seq_div(
+     mem->seq_div(seq_id, p0, p1, d);
+ }
+ 
++bool llama_memory_iswa_global_snapshot(
++        llama_memory_t mem, llama_seq_id seq_id,
++        uint32_t * capacity, uint32_t * occupied,
++        uint32_t * owned, uint32_t * shared, uint32_t * swa_capacity) {
++    const auto * iswa = dynamic_cast<const llama_kv_cache_iswa *>(mem);
++    if (!iswa || !capacity || !occupied || !owned || !shared || !swa_capacity) {
++        return false;
++    }
++    const auto * base = iswa->get_base();
++    const auto * swa = iswa->get_swa();
++    if (!base || !swa || base->get_n_stream() != 1 || swa->get_n_stream() != 1 ||
++            seq_id < 0 || uint32_t(seq_id) >= base->get_n_seq_max()) {
++        return false;
++    }
++    const auto & cells = base->get_cells(seq_id);
++    uint32_t n = 0, n_shared = 0;
++    for (const auto & entry : cells.seq_pos_get(seq_id)) {
++        // Strictly contiguous positions and actual owner membership, not token LCP.
++        if (entry.first != llama_pos(n) || !cells.seq_has(entry.second, seq_id)) {
++            return false;
++        }
++        ++n;
++        n_shared += cells.seq_count(entry.second) > 1;
++    }
++    *capacity = base->get_size();
++    *occupied = cells.get_used();
++    *owned = n;
++    *shared = n_shared;
++    *swa_capacity = swa->get_size();
++    return n <= *occupied && *occupied <= *capacity;
++}
++
+ llama_pos llama_memory_seq_pos_min(
+         llama_memory_t mem,
+           llama_seq_id seq_id) {
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 9df6f75..77c8ce8 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -4130,6 +4130,57 @@ private:
+         }
+     }
+ 
++    // Read-only initial-prefill audit. The native allocator remains authoritative.
++    // Do not interpret a hypothetical deny as an executed rejection.
++    void shadow_admission(const server_slot & candidate) {
++        if (!std::getenv("LLAMA_EXPERIMENT_ADMISSION_SHADOW")) { return; }
++        if (!params_base.kv_unified || params_base.ctx_shift || params_base.kv_unified_preempt ||
++                params_base.n_cache_reuse || spec || mctx || !can_share_prompt || !share_prompt_exact ||
++                n_swa <= 0 || n_swa_reuse != n_swa || !llama_get_causal_attn(ctx_tgt)) {
++            SLT_INF(candidate, "%s\n", "admission_shadow: unsupported configuration");
++            return;
++        }
++        int64_t reserve = 0, swa_bound = llama_n_ubatch(ctx_tgt);
++        uint32_t cap = 0, used = 0, swa_cap = 0, cand_owned = 0, cand_shared = 0;
++        int active = 0;
++        for (const auto & s : slots) {
++            // WAIT_OTHER and STARTED are not granted shadow credit. Retained rows are
++            // still charged in global occupied, irrespective of their slot state.
++            if (&s != &candidate && (!s.task || s.state == SLOT_STATE_IDLE ||
++                    s.state == SLOT_STATE_WAIT_OTHER || s.state == SLOT_STATE_STARTED)) { continue; }
++            if (!s.task || s.task->type != SERVER_TASK_TYPE_COMPLETION || s.task->is_parent() ||
++                    s.task->is_child() || s.task->n_tokens_shared || s.task->tokens.n_media() ||
++                    s.task->params.n_cache_reuse || !s.lora.empty() || s.n_predict_max <= 0 ||
++                    s.state == SLOT_STATE_PREEMPTED) {
++                SLT_INF(candidate, "%s\n", "admission_shadow: unsupported task");
++                return;
++            }
++            uint32_t c, u, n, sh, sc;
++            if (!llama_memory_iswa_global_snapshot(llama_get_memory(ctx_tgt), s.id, &c, &u, &n, &sh, &sc)) {
++                SLT_INF(candidate, "%s\n", "admission_shadow: unknown physical rows");
++                return;
++            }
++            if (active && (cap != c || used != u || swa_cap != sc)) {
++                SLT_INF(candidate, "%s\n", "admission_shadow: inconsistent snapshot");
++                return;
++            }
++            cap = c; used = u; swa_cap = sc;
++            const int64_t end = int64_t(s.task->n_tokens()) + s.n_predict_max + 1;
++            if (end >= s.n_ctx || int64_t(n) > end) {
++                SLT_INF(candidate, "%s\n", "admission_shadow: unsupported reserve bound");
++                return;
++            }
++            reserve += end - n;
++            swa_bound += std::min<int64_t>(n_swa, end);
++            if (&s == &candidate) { cand_owned = n; cand_shared = sh; }
++            ++active;
++        }
++        SLT_INF(candidate, "admission_shadow: active=%d global=%u/%u reserve=%lld bound=%lld swa_bound=%lld/%u owned=%u shared=%u cached=%d decision=%s\n",
++            active, used, cap, (long long)reserve, (long long)(used + reserve),
++            (long long)swa_bound, swa_cap, cand_owned, cand_shared, int(candidate.stats.n_prompt_cached),
++            used + reserve <= cap && swa_bound <= swa_cap ? "fit" : "deny");
++    }
++
+     void pre_decode() {
+         qos_iteration = false;
+         qos_planned_task.fill(-1);
+@@ -4566,6 +4617,7 @@ private:
+                     // used to determine the number of tokens added to the batch for the current slot
+                     const auto n_tokens_prev = batch.size();
+ 
++                    const bool admission_first = slot.state == SLOT_STATE_STARTED;
+                     // TODO: maybe move branch to outside of this loop in the future
+                     if (slot.state == SLOT_STATE_STARTED) {
+                         slot.stats.update_prompt_start();
+@@ -4891,6 +4943,7 @@ private:
+                     SLT_TRC(slot, "cached n_tokens = %d, memory_seq_rm [%d, end)\n", slot.prompt.n_tokens(), p0);
+ 
+                     slot.mem.seq_rm(slot.id, p0, -1);
++                    if (admission_first) { shadow_admission(slot); }
+ 
+                     if (p0 == 0) {
+                         slot.shares_cells = false;

@@ -1,0 +1,191 @@
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -34,6 +34,7 @@
+ #include <filesystem>
+ #include <random>
+ #include <utility>
++#include <cstdlib>
+ #include <fstream>
+ 
+ // fix problem with std::min and std::max
+@@ -3940,6 +3941,7 @@
+ #endif
+ 
+                 if (ok) {
++                    qos_commit_rows(off, n_tokens);
+                     // move the head of the batch forward with the number of tokens we just processed
+                     off_next = off + n_tokens;
+ 
+@@ -4056,7 +4058,35 @@
+         });
+     }
+ 
++    struct qos_credit {
++        int task_id = -1;
++        uint64_t committed_epoch = 0;
++    };
++    std::array<qos_credit, 4> qos_last{};
++    std::array<int, 4> qos_planned_task{};
++    uint64_t qos_epoch = 0;
++    bool qos_iteration = false;
++
++    void qos_commit_rows(int32_t off, int32_t n_tokens) {
++        if (!qos_iteration) { return; }
++        for (int32_t i = off; i < off + n_tokens; ++i) {
++            const auto & row = batch.tokens[i];
++            if (!row.is_prompt || row.id_slot < 0 || row.id_slot >= int(qos_last.size())) {
++                continue;
++            }
++            const auto & slot = slots[row.id_slot];
++            if (slot.task && qos_planned_task[row.id_slot] == slot.task->id &&
++                    qos_last[row.id_slot].task_id == slot.task->id &&
++                    qos_last[row.id_slot].committed_epoch != qos_epoch) {
++                qos_last[row.id_slot].committed_epoch = qos_epoch;
++                SLT_DBG(slot, "unified_mixed_qos: committed epoch=%" PRIu64 " at pos=%d\n", qos_epoch, row.pos[0]);
++            }
++        }
++    }
++
+     void pre_decode() {
++        qos_iteration = false;
++        qos_planned_task.fill(-1);
+         start_waiting_slots();
+         // the recomputed tokens of a paused request are decoded by now, it goes on where it was
+         iterate(slots, [&](server_slot & slot) {
+@@ -4291,12 +4321,101 @@
+         auto & alora_scale       = batch.alora_scale;
+         auto & alora_disabled_id = batch.alora_disabled_id;
+ 
++        // Opt-in isolated scheduler. Leave wake/copy, checkpoints and allocation native.
++        std::array<int, 4> qos_grants{};
++        std::vector<server_slot *> qos_order;
++        const int32_t qos_room = n_batch - int32_t(batch.size());
++        if (std::getenv("LLAMA_EXPERIMENT_UNIFIED_MIXED_QOS") &&
++                slots.size() == qos_last.size() && qos_room >= 2 &&
++                params_base.cont_batching && params_base.kv_unified &&
++                !spec && !ctx_dft && !mctx && !params_base.ctx_shift &&
++                params_base.n_cache_reuse == 0 &&
++                llama_get_causal_attn(ctx_tgt)) {
++            ++qos_epoch;
++            bool eligible = true;
++            bool short_generation = false;
++            server_slot * anchor = slot_batched;
++            server_slot * next_short = nullptr;
++            server_slot * next_long = nullptr;
++            const auto choose = [&](server_slot * & best, server_slot & slot) {
++                if (!best || qos_last[slot.id].committed_epoch < qos_last[best->id].committed_epoch ||
++                        (qos_last[slot.id].committed_epoch == qos_last[best->id].committed_epoch &&
++                         slot.task->id < best->task->id)) {
++                    best = &slot;
++                }
++            };
++            for (auto & slot : slots) {
++                if (!slot.is_processing()) {
++                    qos_last[slot.id] = {};
++                    continue;
++                }
++                if (!slot.task || slot.task->type != SERVER_TASK_TYPE_COMPLETION ||
++                        slot.task->tokens.has_mtmd || slot.task->tokens.n_media() != 0 ||
++                        slot.task->is_stateless() || slot.task->is_parent() || slot.task->is_child() ||
++                        slot.task->n_tokens_shared != 0 || slot.task->params.n_cache_reuse != 0 ||
++                        !slot.can_split() || lora_all_alora(slot.lora) ||
++                        (anchor && !anchor->can_batch_with(slot))) {
++                    eligible = false;
++                    break;
++                }
++                if (!anchor) { anchor = &slot; }
++                if (qos_last[slot.id].task_id != slot.task->id) {
++                    qos_last[slot.id] = {slot.task->id, qos_epoch - 1};
++                }
++                if (slot.state == SLOT_STATE_WAIT_OTHER) {
++                    // Existing dependency remains untouched; owner competes normally for work.
++                    auto * donor = get_slot_by_id(slot.id_slot_donor);
++                    if (!donor || !donor->task || donor->task->id != slot.id_task_donor ||
++                            slot.n_tokens_donor <= 0) {
++                        eligible = false;
++                        break;
++                    }
++                    continue;
++                }
++                const int32_t n = slot.task->n_tokens();
++                if (slot.state == SLOT_STATE_GENERATING) {
++                    short_generation |= n <= 2048;
++                    continue;
++                }
++                if (slot.state != SLOT_STATE_STARTED && slot.state != SLOT_STATE_PROCESSING_PROMPT) {
++                    eligible = false;
++                    break;
++                }
++                // STARTED may hold the previous task's KV, not committed progress for this one.
++                if (n <= 0 || n >= slot.n_ctx || (n > 2048 && n < 16384)) {
++                    eligible = false;
++                    break;
++                }
++                if (n <= 2048) {
++                    choose(next_short, slot);
++                } else {
++                    choose(next_long, slot);
++                }
++            }
++            if (eligible && next_long && (next_short || short_generation)) {
++                if (next_short) {
++                    const int32_t reserve = std::min<int32_t>(64, std::max<int32_t>(1, qos_room / 4));
++                    qos_grants[next_short->id] = std::min<int32_t>(next_short->task->n_tokens(), qos_room - reserve);
++                    qos_order.push_back(next_short);
++                }
++                qos_grants[next_long->id] =
++                        std::min<int32_t>(64, qos_room - (next_short ? qos_grants[next_short->id] : 0));
++                qos_order.push_back(next_long);
++                qos_iteration = true;
++                for (auto * slot : qos_order) {
++                    qos_planned_task[slot->id] = slot->task->id;
++                }
++            }
++        }
++
+         // next, batch any pending prompts without exceeding n_batch
+         if (params_base.cont_batching || batch.size() == 0) {
+             bool add_ok = true; // false means the batch is full, skip remaining slots
+ 
+-            iterate(slots, [&](server_slot & slot) {
+-                if (!add_ok || batch.size() >= n_batch) {
++            const auto fill_prompt = [&](server_slot & slot) {
++                const int32_t prompt_add_end = qos_order.empty() ? n_batch :
++                        std::min<int32_t>(n_batch, int32_t(batch.size()) + qos_grants[slot.id]);
++                if (!add_ok || batch.size() >= prompt_add_end) {
+                     return; // batch is full, skip remaining slots
+                 }
+ 
+@@ -4785,7 +4904,7 @@
+                     const int32_t n_decision_first = slot.task->type == SERVER_TASK_TYPE_DECISION ? slot.task->decision.pos_first() : -1;
+ 
+                     // add prompt tokens for processing in the current batch
+-                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < n_batch) {
++                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < prompt_add_end) {
+                         // get next token to process
+                         llama_token cur_tok = input_tokens[slot.prompt.n_tokens()];
+                         if (cur_tok == LLAMA_TOKEN_NULL) {
+@@ -4915,7 +5034,7 @@
+ 
+                     // note: we create the checkpoint before calling llama_decode(), so the current batch is not
+                     //       yet processed and therefore it is not part of the checkpoint.
+-                    if (do_checkpoint) {
++                    if (do_checkpoint && (qos_order.empty() || n_tokens_cur > 0)) {
+                         create_checkpoint(slot, n_tokens_cur, pos_min, pos_max);
+                     }
+                 }
+@@ -4923,7 +5042,12 @@
+                 if (!slot_batched) {
+                     slot_batched = &slot;
+                 }
+-            });
++            };
++            if (qos_order.empty()) {
++                iterate(slots, fill_prompt);
++            } else {
++                iterate(qos_order, fill_prompt);
++            }
+         }
+     }
+ 

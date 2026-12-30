@@ -1,0 +1,419 @@
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 7907794..9df6f75 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1,3 +1,5 @@
++#include <cstdlib>
++#include <algorithm>
+ #include "server-context.h"
+ #include <atomic>
+ #include <thread>
+@@ -1324,6 +1326,11 @@ private:
+     // load the model and initialize llama_context
+     // this may also be called to resume from sleeping state
+     bool load_model(common_params & params) {
++        if (std::getenv("LLAMA_EXPERIMENT_MIXED_QOS") &&
++                std::getenv("LLAMA_EXPERIMENT_UNIFIED_MIXED_QOS")) {
++            SRV_ERR("%s\n", "legacy and unified mixed QoS flags are mutually exclusive");
++            return false;
++        }
+         load_progress_data load_progress_text  (this, "text_model");
+         load_progress_data load_progress_mmproj(this, "mmproj_model");
+         load_progress_data load_progress_spec  (this, "spec_model");
+@@ -1672,9 +1679,15 @@ private:
+                 reason = "not compatible with --context-shift";
+             } else if (params_base.n_cache_reuse > 0) {
+                 reason = "not compatible with --cache-reuse";
+-            } else if (n_swa > 0) {
+-                // TODO: the SWA cache reuses a cell only if it has 1 sequence, so the shared cells fill it up
++            } else if (n_swa > 0 && !(std::getenv("LLAMA_EXPERIMENT_BOUNDED_SWA_FORK") &&
++                    !ctx_dft && !mctx && n_swa_reuse == n_swa &&
++                    ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_PART &&
++                    llama_uses_kv_rows(ctx_tgt))) {
+                 reason = "not supported with a sliding window, it needs --swa-full";
++            } else if (n_swa > 0) {
++                // Experimental: only fork at a live exact split; no old checkpoint donation.
++                share_prompt_exact = true;
++                SRV_INF("%s\n", "bounded_swa_fork: opted into exact live split");
+             } else if (!is_supported(ctx_tgt_seq_rm_type)) {
+                 reason = "not supported by the memory of this model";
+             } else if (ctx_dft && !is_supported(ctx_dft_seq_rm_type)) {
+@@ -2078,7 +2091,24 @@ private:
+ 
+             const int32_t n_have = slot.prompt.get_shareable_prefix(slot.task->tokens, share_prompt_exact);
+ 
+-            if (n_donor > n_have) {
++            bool safe_donor = true;
++            if (n_swa > 0 && can_share_prompt) {
++                const auto pos_next = donor.prompt.tokens.pos_next();
++                const auto mem = llama_get_memory(ctx_tgt);
++                const auto p_min = llama_memory_seq_pos_min(mem, donor.id);
++                const auto p_max = llama_memory_seq_pos_max(mem, donor.id);
++                // llama-kv-cache apply_ubatch preserves contiguous positions per seq.
++                // Both donor and receiver must have identical exact live prefix, with new tokens to evaluate.
++                // Refuse past-split checkpoint rollback and media; allow normal cold fallback.
++                safe_donor = n_donor > 0 && n_donor == donor.prompt.n_tokens() &&
++                    n_donor < slot.task->n_tokens() && pos_next == n_donor &&
++                    !donor.prompt.tokens.has_mtmd && !slot.task->tokens.has_mtmd &&
++                    p_min >= 0 && p_min <= std::max(0, pos_next - n_swa + 1) &&
++                    p_max == pos_next - 1;
++                SLT_INF(slot, "bounded_swa_fork: safe=%d n_donor=%d actual=%d min=%d max=%d end=%d\n",
++                    int(safe_donor), n_donor, donor.prompt.n_tokens(), p_min, p_max, pos_next);
++            }
++            if (n_donor > n_have && safe_donor) {
+                 SLT_INF(slot, "copying the first %d tokens of the prompt from slot %d (n_have = %d, n_wait = %d)\n", n_donor, donor.id, n_have, slot.n_tokens_donor);
+                 SLT_DBG(slot, "%s", "__TEST_TAG_SHARE_PROMPT__\n");
+ 
+@@ -2980,7 +3010,24 @@ private:
+     }
+ 
+     // n_tokens_cur: the number of tokens added to the batch for the current slot
++    int ckpt_window_task = -1;
++    bool ckpt_window_enabled = false;
++    int64_t ckpt_window_gap_end = -1;
++
+     void create_checkpoint(server_slot & slot, const int64_t n_tokens_cur, llama_pos pos_min, llama_pos pos_max) {
++        if (std::getenv("LLAMA_EXPERIMENT_DFLASH_CKPT_WINDOW") && ckpt_window_enabled &&
++                ckpt_window_task == slot.task->id && ckpt_window_gap_end >= 0) {
++            const int64_t c = slot.prompt.n_tokens() - n_tokens_cur;
++            const int64_t demand = int64_t(llama_model_n_swa(model_dft)) +
++                2 * int64_t(std::max(llama_n_ubatch(ctx_tgt), llama_n_ubatch(ctx_dft))) +
++                int64_t(llama_n_rs_seq(ctx_tgt)) + 64;
++            const auto p_last = llama_memory_seq_pos_max(llama_get_memory(ctx_dft), slot.id);
++            if (ckpt_window_gap_end > std::max<int64_t>(0, c - demand) || int64_t(p_last) != c - 1) {
++                GGML_ABORT("DFlash checkpoint experiment missing required draft window at checkpoint");
++            }
++            SRV_INF("dflash_ckpt_window: checkpoint coverage guard c=%lld gap_end=%lld last=%d\n",
++                (long long)c, (long long)ckpt_window_gap_end, int(p_last));
++        }
+         const int id_task = slot.task->id;
+ 
+         // the checkpoints of the current task, of the last min-step tokens and the oldest one are kept
+@@ -3940,6 +3987,7 @@ private:
+ #endif
+ 
+                 if (ok) {
++                    qos_commit_rows(off, n_tokens);
+                     // move the head of the batch forward with the number of tokens we just processed
+                     off_next = off + n_tokens;
+ 
+@@ -4056,7 +4104,35 @@ private:
+         });
+     }
+ 
++    struct qos_credit {
++        int task_id = -1;
++        uint64_t committed_epoch = 0;
++    };
++    std::array<qos_credit, 4> qos_last{};
++    std::array<int, 4> qos_planned_task{};
++    uint64_t qos_epoch = 0;
++    bool qos_iteration = false;
++
++    void qos_commit_rows(int32_t off, int32_t n_tokens) {
++        if (!qos_iteration) { return; }
++        for (int32_t i = off; i < off + n_tokens; ++i) {
++            const auto & row = batch.tokens[i];
++            if (!row.is_prompt || row.id_slot < 0 || row.id_slot >= int(qos_last.size())) {
++                continue;
++            }
++            const auto & slot = slots[row.id_slot];
++            if (slot.task && qos_planned_task[row.id_slot] == slot.task->id &&
++                    qos_last[row.id_slot].task_id == slot.task->id &&
++                    qos_last[row.id_slot].committed_epoch != qos_epoch) {
++                qos_last[row.id_slot].committed_epoch = qos_epoch;
++                SLT_DBG(slot, "unified_mixed_qos: committed epoch=%" PRIu64 " at pos=%d\n", qos_epoch, row.pos[0]);
++            }
++        }
++    }
++
+     void pre_decode() {
++        qos_iteration = false;
++        qos_planned_task.fill(-1);
+         start_waiting_slots();
+         // the recomputed tokens of a paused request are decoded by now, it goes on where it was
+         iterate(slots, [&](server_slot & slot) {
+@@ -4291,12 +4367,153 @@ private:
+         auto & alora_scale       = batch.alora_scale;
+         auto & alora_disabled_id = batch.alora_disabled_id;
+ 
++        // Experimental two-slot text-only QoS: prioritize short-prefill admission,
++        // and bound long-prefill work per short decode iteration. Keep original path
++        // for all other combinations, including speculative and multimodal inputs.
++        std::vector<server_slot *> prompt_order;
++        for (auto & slot : slots) {
++            prompt_order.push_back(&slot);
++        }
++        if (std::getenv("LLAMA_EXPERIMENT_MIXED_QOS")) {
++            for (const auto & slot : slots) {
++                if (slot.state == SLOT_STATE_STARTED && slot.task) {
++                    SRV_INF("mixed_qos_guard: n=%d type=%d mtmd=%d media=%d split=%d cont=%d spec=%d unified=%d slots=%d causal=%d\n",
++                        int(slot.task->n_tokens()), int(slot.task->type), int(slot.task->tokens.has_mtmd),
++                        int(slot.task->tokens.n_media()), int(slot.can_split()), int(params_base.cont_batching),
++                        int(bool(spec)), int(params_base.kv_unified), int(slots.size()), int(llama_get_causal_attn(ctx_tgt)));
++                }
++            }
++        }
++        if (std::getenv("LLAMA_EXPERIMENT_MIXED_QOS") && params_base.cont_batching &&
++                !spec && !params_base.kv_unified && slots.size() == 2 &&
++                llama_get_causal_attn(ctx_tgt)) {
++            server_slot * short_slot = nullptr;
++            server_slot * long_slot = nullptr;
++            for (auto & slot : slots) {
++                if (!slot.is_processing() || !slot.task ||
++                        slot.task->type != SERVER_TASK_TYPE_COMPLETION ||
++                        slot.task->tokens.n_media() != 0 || slot.task->is_parent() ||
++                        slot.task->is_child() || !slot.can_split()) {
++                    continue;
++                }
++                const bool pending = slot.state == SLOT_STATE_STARTED ||
++                                     slot.state == SLOT_STATE_PROCESSING_PROMPT;
++                if (slot.task->n_tokens() <= 2048 && (pending || slot.state == SLOT_STATE_GENERATING)) {
++                    short_slot = &slot;
++                } else if (slot.task->n_tokens() >= 16384 && pending) {
++                    long_slot = &slot;
++                }
++            }
++            if (short_slot && long_slot) {
++                const bool pending = short_slot->state != SLOT_STATE_GENERATING;
++                const int32_t short_budget = pending ? short_slot->task->n_tokens() : 0;
++                // Use a conservative total input length before cache matching has run,
++                // so a short request can be admitted without changing cache handling.
++                // Long prompt still advances on each short decode iteration.
++                const int32_t budget = int32_t(batch.size()) + short_budget + 64;
++                n_batch = std::min(n_batch, budget);
++                prompt_order = {short_slot, long_slot};
++                if (short_slot->state == SLOT_STATE_STARTED) {
++                    SRV_INF("mixed_qos: short prompt priority, effective budget=%d\n", n_batch);
++                }
++            }
++        }
++
++        // Opt-in isolated scheduler. Leave wake/copy, checkpoints and allocation native.
++        std::array<int, 4> qos_grants{};
++        std::vector<server_slot *> qos_order;
++        const int32_t qos_room = n_batch - int32_t(batch.size());
++        if (std::getenv("LLAMA_EXPERIMENT_UNIFIED_MIXED_QOS") &&
++                slots.size() == qos_last.size() && qos_room >= 2 &&
++                params_base.cont_batching && params_base.kv_unified &&
++                !spec && !ctx_dft && !mctx && !params_base.ctx_shift &&
++                params_base.n_cache_reuse == 0 &&
++                llama_get_causal_attn(ctx_tgt)) {
++            ++qos_epoch;
++            bool eligible = true;
++            bool short_generation = false;
++            server_slot * anchor = slot_batched;
++            server_slot * next_short = nullptr;
++            server_slot * next_long = nullptr;
++            const auto choose = [&](server_slot * & best, server_slot & slot) {
++                if (!best || qos_last[slot.id].committed_epoch < qos_last[best->id].committed_epoch ||
++                        (qos_last[slot.id].committed_epoch == qos_last[best->id].committed_epoch &&
++                         slot.task->id < best->task->id)) {
++                    best = &slot;
++                }
++            };
++            for (auto & slot : slots) {
++                if (!slot.is_processing()) {
++                    qos_last[slot.id] = {};
++                    continue;
++                }
++                if (!slot.task || slot.task->type != SERVER_TASK_TYPE_COMPLETION ||
++                        slot.task->tokens.has_mtmd || slot.task->tokens.n_media() != 0 ||
++                        slot.task->is_stateless() || slot.task->is_parent() || slot.task->is_child() ||
++                        slot.task->n_tokens_shared != 0 || slot.task->params.n_cache_reuse != 0 ||
++                        !slot.can_split() || lora_all_alora(slot.lora) ||
++                        (anchor && !anchor->can_batch_with(slot))) {
++                    eligible = false;
++                    break;
++                }
++                if (!anchor) { anchor = &slot; }
++                if (qos_last[slot.id].task_id != slot.task->id) {
++                    qos_last[slot.id] = {slot.task->id, qos_epoch - 1};
++                }
++                if (slot.state == SLOT_STATE_WAIT_OTHER) {
++                    // Existing dependency remains untouched; owner competes normally for work.
++                    auto * donor = get_slot_by_id(slot.id_slot_donor);
++                    if (!donor || !donor->task || donor->task->id != slot.id_task_donor ||
++                            slot.n_tokens_donor <= 0) {
++                        eligible = false;
++                        break;
++                    }
++                    continue;
++                }
++                const int32_t n = slot.task->n_tokens();
++                if (slot.state == SLOT_STATE_GENERATING) {
++                    short_generation |= n <= 2048;
++                    continue;
++                }
++                if (slot.state != SLOT_STATE_STARTED && slot.state != SLOT_STATE_PROCESSING_PROMPT) {
++                    eligible = false;
++                    break;
++                }
++                // STARTED may hold the previous task's KV, not committed progress for this one.
++                if (n <= 0 || n >= slot.n_ctx || (n > 2048 && n < 16384)) {
++                    eligible = false;
++                    break;
++                }
++                if (n <= 2048) {
++                    choose(next_short, slot);
++                } else {
++                    choose(next_long, slot);
++                }
++            }
++            if (eligible && next_long && (next_short || short_generation)) {
++                if (next_short) {
++                    const int32_t reserve = std::min<int32_t>(64, std::max<int32_t>(1, qos_room / 4));
++                    qos_grants[next_short->id] = std::min<int32_t>(next_short->task->n_tokens(), qos_room - reserve);
++                    qos_order.push_back(next_short);
++                }
++                qos_grants[next_long->id] =
++                        std::min<int32_t>(64, qos_room - (next_short ? qos_grants[next_short->id] : 0));
++                qos_order.push_back(next_long);
++                qos_iteration = true;
++                for (auto * slot : qos_order) {
++                    qos_planned_task[slot->id] = slot->task->id;
++                }
++            }
++        }
++
+         // next, batch any pending prompts without exceeding n_batch
+         if (params_base.cont_batching || batch.size() == 0) {
+             bool add_ok = true; // false means the batch is full, skip remaining slots
+ 
+-            iterate(slots, [&](server_slot & slot) {
+-                if (!add_ok || batch.size() >= n_batch) {
++            const auto fill_prompt = [&](server_slot & slot) {
++                const int32_t prompt_add_end = qos_order.empty() ? n_batch :
++                        std::min<int32_t>(n_batch, int32_t(batch.size()) + qos_grants[slot.id]);
++                if (!add_ok || batch.size() >= prompt_add_end) {
+                     return; // batch is full, skip remaining slots
+                 }
+ 
+@@ -4785,7 +5002,7 @@ private:
+                     const int32_t n_decision_first = slot.task->type == SERVER_TASK_TYPE_DECISION ? slot.task->decision.pos_first() : -1;
+ 
+                     // add prompt tokens for processing in the current batch
+-                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < n_batch) {
++                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < prompt_add_end) {
+                         // get next token to process
+                         llama_token cur_tok = input_tokens[slot.prompt.n_tokens()];
+                         if (cur_tok == LLAMA_TOKEN_NULL) {
+@@ -4915,7 +5132,7 @@ private:
+ 
+                     // note: we create the checkpoint before calling llama_decode(), so the current batch is not
+                     //       yet processed and therefore it is not part of the checkpoint.
+-                    if (do_checkpoint) {
++                    if (do_checkpoint && (qos_order.empty() || n_tokens_cur > 0)) {
+                         create_checkpoint(slot, n_tokens_cur, pos_min, pos_max);
+                     }
+                 }
+@@ -4923,7 +5140,12 @@ private:
+                 if (!slot_batched) {
+                     slot_batched = &slot;
+                 }
+-            });
++            };
++            if (qos_order.empty()) {
++                iterate(prompt_order, fill_prompt);
++            } else {
++                iterate(qos_order, fill_prompt);
++            }
+         }
+     }
+ 
+@@ -5170,7 +5392,94 @@ private:
+         // TODO: avoid restoring the draft context and re-evaluating the drafted tokens when not needed [TAG_SPEC_AVOID_DRAFT_REEVAL]
+         //       for now, always re-evaluate for simplicity
+         //       ref: https://github.com/ggml-org/llama.cpp/pull/22728#issuecomment-4400925384
+-        if (spec) {
++        // Experimental checkpoint-aware demand elision, cold text-only single-slot DFlash2.
++        // Retain the preceding physical SWA window at *every* user boundary, even
++        // if stock checkpoint pruning would omit that boundary. Preserve the
++        // entire possible near-end checkpoint region plus its preceding window.
++        bool skip_ckpt_window = false;
++        if (std::getenv("LLAMA_EXPERIMENT_DFLASH_CKPT_WINDOW") &&
++                spec && model_dft && ctx_dft && !mctx && slots.size() == 1 &&
++                !params_base.ctx_shift && params_base.n_ctx_checkpoints > 0 &&
++                params_base.cache_ram_mib == 0 && params_base.cache_disk_path.empty() &&
++                std::count_if(params_base.speculative.types.begin(), params_base.speculative.types.end(),
++                    [](auto t) { return t != COMMON_SPECULATIVE_TYPE_NONE; }) == 1 &&
++                std::any_of(params_base.speculative.types.begin(), params_base.speculative.types.end(),
++                    [](auto t) { return t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2 ||
++                                        t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH; }) &&
++                llama_model_dflash_variant(model_dft) == LLAMA_DFLASH_VARIANT_DFLASH2 &&
++                llama_model_n_swa(model_dft) > 1 &&
++                llama_model_n_layer_swa(model_dft) == llama_model_n_layer(model_dft) &&
++                batch.view.has_token() && !batch.view.has_embd() && !batch.view.tokens.empty()) {
++            auto & slot = slots.front();
++            if (slot.task && slot.task->type == SERVER_TASK_TYPE_COMPLETION &&
++                    (slot.state == SLOT_STATE_PROCESSING_PROMPT || slot.state == SLOT_STATE_DONE_PROMPT) &&
++                    slot.task->params.n_cache_reuse == 0 && slot.task->tokens.n_media() == 0 &&
++                    !slot.task->is_parent() && !slot.task->is_child() && llama_get_memory(ctx_dft)) {
++                const int64_t first = batch.view.tokens.front().pos[0];
++                const int64_t end = int64_t(batch.view.tokens.back().pos[0]) + 1;
++                const int64_t demand = int64_t(llama_model_n_swa(model_dft)) +
++                    2 * int64_t(std::max(llama_n_ubatch(ctx_tgt), llama_n_ubatch(ctx_dft))) +
++                    int64_t(llama_n_rs_seq(ctx_tgt)) + 64;
++                if (ckpt_window_task != slot.task->id) {
++                    ckpt_window_task = slot.task->id;
++                    ckpt_window_enabled = first == 0 && slot.stats.n_prompt_cached == 0 &&
++                        llama_memory_seq_pos_max(llama_get_memory(ctx_dft), slot.id) == -1;
++                    ckpt_window_gap_end = -1;
++                    if (ckpt_window_enabled) {
++                        SRV_INF("dflash_ckpt_window: task=%d cold_plan demand=%lld prompt=%d\n",
++                            ckpt_window_task, (long long)demand, slot.task->n_tokens());
++                    }
++                }
++                if (ckpt_window_enabled) {
++                    const int64_t n = slot.task->n_tokens();
++                    bool contiguous = first >= 0 && end <= n &&
++                        end - first == int64_t(batch.view.tokens.size());
++                    for (size_t i = 0; i < batch.view.tokens.size(); ++i) {
++                        const auto & row = batch.view.tokens[i];
++                        contiguous = contiguous && row.seq_id == slot.id &&
++                            row.seq_ids_extra.empty() && int64_t(row.pos[0]) == first + int64_t(i);
++                    }
++                    // Never skip a mixed/unexpected batch; if a gap already exists,
++                    // fail the isolated experiment rather than serialize unknown state.
++                    if (!contiguous && ckpt_window_gap_end >= 0) {
++                        GGML_ABORT("DFlash checkpoint experiment unexpected mixed batch");
++                    }
++                    const int64_t tail_start = n - int64_t(llama_n_batch(ctx_tgt)) -
++                        int64_t(llama_n_ubatch(ctx_tgt)) - demand;
++                    skip_ckpt_window = contiguous && end <= tail_start;
++                    for (const auto & span : slot.task->params.message_spans.spans) {
++                        if (span.role == COMMON_CHAT_ROLE_USER) {
++                            const int64_t c = int64_t(span.pos);
++                            if (first < c && end > c - demand) {
++                                skip_ckpt_window = false;
++                            }
++                        }
++                    }
++                    if (skip_ckpt_window) {
++                        ckpt_window_gap_end = end;
++                        SRV_INF("dflash_ckpt_window: skipped=%d first=%lld last=%lld\n",
++                            int(batch.view.tokens.size()), (long long)first, (long long)(end - 1));
++                    } else if (ckpt_window_gap_end >= 0) {
++                        const auto p_last = llama_memory_seq_pos_max(llama_get_memory(ctx_dft), slot.id);
++                        if (int64_t(p_last) >= first) {
++                            GGML_ABORT("DFlash checkpoint experiment draft position ahead of query");
++                        }
++                        if (p_last >= 0 && int64_t(p_last) + 1 != first) {
++                            if (!llama_memory_seq_rm(llama_get_memory(ctx_dft), slot.id, -1, -1) ||
++                                    llama_memory_seq_pos_max(llama_get_memory(ctx_dft), slot.id) != -1) {
++                                GGML_ABORT("DFlash checkpoint experiment failed to clear stale draft state");
++                            }
++                            SRV_INF("dflash_ckpt_window: gap reset previous=%d first=%lld\n", int(p_last), (long long)first);
++                        }
++                        if (slot.state == SLOT_STATE_DONE_PROMPT &&
++                                ckpt_window_gap_end > n - demand) {
++                            GGML_ABORT("DFlash checkpoint experiment final window not covered");
++                        }
++                    }
++                }
++            }
++        }
++        if (spec && !skip_ckpt_window) {
+             bool ok = true;
+             queue_tasks.yield_to_queue([&]() {
+                 ok = common_speculative_process(spec.get(), batch.view);

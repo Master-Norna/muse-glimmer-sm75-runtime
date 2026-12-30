@@ -1,0 +1,12 @@
+# Global admission shadow SM75 matched smoke: PASS (Dec 22)
+
+Pinned b13499 and identical combined fork/QoS + read-only admission-shadow patches. Modal SM75 call fc-01MADPEAVMFVRPQ6WHSJR53CCK completed; independently checked Windows and host SHA256:
+- libllama.so.1.2.0 `80330d7fd4d1fc60a44eac84536d29faf4aafd1e4afe93e2d2e529282b07c7f5` (SONAME libllama.so.1)
+- libllama-server-impl.so `6fa5a2b8ac16601b8741f4adac7df08b7fb8e7de29ba0cae2225b011b1a690fe` (SONAME libllama-server-impl.so)
+- Both libraries and existing CUDA backend mapped from exact private stages. Executed shell saved separately; adds RuntimeMaxSec=600 per model arm. Independent outer runner and cleanup timer bounded lifetime.
+
+Run 10:10:17 to 10:14:20 CST, both arms exit 0. Independent processes on spare RTX 2080 Ti pair, F16 KV, 524288 global capacity, no preemption, same native grammar/seed synthetic inputs. Both 24786-token branches, 19805 shared prompt rows, logical sum 49572, unique prompt union 29767. Both arms retrieved both distinct answers correctly and naturally stopped; all three answer SHA256 (including 198-token smoke) match off/on exactly. Off/on peak global occupancy 31853/31865; actual cross-stream interleave and no preemption. No observer timing conclusions.
+
+OFF emitted no shadow records. ON emitted three: smoke global=0 reserve=2247 bound=2247; fresh A global=0 reserve=26835 bound=26835; B after native exact live copy: global=23901, reserve=9964 => bound=33865, receiver contiguous owned=19805 shared=19805 cached=19805. Calculated total 2*(24786+2049)-19805=33865; later observed peak 31865 is within bound. SWA bound 4608 / actual 8704. All three decisions fit. This verifies actual physical ownership query plus reservation arithmetic for the successful small coexisting pair, not an enforced admission or allocator proof. No over-limit cold run; need prospective admission with transactional re-reservation for shared rewind, independently-fit fallback and liveness, and counterexamples with mixed/pending/late donor/cancellation in future. Treat the previously found unguarded rewind counterexample as a design restriction, not a resolved implementation.
+
+10:40 host checks: glimmer-model and glimmer-gateway active, own runner/model/cleanup timer inactive, spare GPU2/3 6/110 MiB and 0% utilization. Production unchanged. No new performance claim. Raw JSONL, evidence and executed script accompany this note.

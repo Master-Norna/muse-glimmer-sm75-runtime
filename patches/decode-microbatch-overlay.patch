@@ -1,0 +1,122 @@
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -5,6 +5,7 @@
+ #include "llama-graph.h"
+ #include "llama-impl.h"
+ #include "llama-batch.h"
++#include "llama-decode-microbatch-policy.h"
+ #include "llama-io.h"
+ #include "llama-memory.h"
+ #include "llama-kv-cache-iswa.h"
+@@ -16,6 +17,8 @@
+ #include "llama.h"
+
+ #include <algorithm>
++#include <atomic>
++#include <cstdlib>
+ #include <cinttypes>
+ #include <cmath>
+ #include <cstring>
+@@ -2573,10 +2576,40 @@
+     // handle any pending shifts/copies
+     memory_update(false);
+
++
++    // Research canary: limit only the physical split of two equal groups of
++    // independent output rows. Keep cparams.n_ubatch (reserve/SWA/prefill) unchanged.
++    static const uint32_t decode_microbatch_cap = llama_decode_microbatch_research::parse_cap(
++            std::getenv("LLAMA_EXPERIMENT_DECODE_MICROBATCH"));
++    const bool pp_text_only = decode_microbatch_cap != 0 &&
++            cparams.pipeline_parallel && cparams.kv_unified && cparams.fused_kv_rows &&
++            !cparams.kv_quantized && !embd_all && !has_samplers && !has_embd_row && !has_state_row &&
++            !balloc->has_spans() && n_outputs_all == n_tokens_all &&
++            batch_inp.tokens.size() == n_tokens_all &&
++            cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT && !cparams.training &&
++            !cparams.ctx_other && !cparams.ctx_state_src &&
++            !cparams.embeddings_nextn && !cparams.embeddings_nextn_masked && !cparams.embeddings_nextn_dev &&
++            !cparams.embeddings_layer_inp_dev && !cparams.embeddings_layer_inp_attn &&
++            std::none_of(cparams.embeddings_layer_inp.begin(), cparams.embeddings_layer_inp.end(),
++                    [](bool enabled) { return enabled; }) &&
++            !llama_model_has_encoder(&model) && !llama_model_is_recurrent(&model) &&
++            !llama_model_is_hybrid(&model) && hparams.n_expert == 0 &&
++            dynamic_cast<const llama_kv_cache_iswa *>(memory.get()) != nullptr;
++    uint32_t physical_ubatch = llama_decode_microbatch_research::select_limit(
++            batch_inp.tokens, cparams.n_ubatch, decode_microbatch_cap, pp_text_only);
++    if (physical_ubatch != cparams.n_ubatch) {
++        static std::atomic<uint64_t> selected{0};
++        const uint64_t n = selected.fetch_add(1, std::memory_order_relaxed) + 1;
++        if (n == 1 || n % 256 == 0) {
++            LLAMA_LOG_INFO("%s: decode_microbatch selected=%" PRIu64 " rows=%u physical=%u configured=%u\n",
++                    __func__, n, n_tokens_all, physical_ubatch, cparams.n_ubatch);
++        }
++    }
++
+     llama_memory_context_ptr mctx;
+
+     while (true) {
+-        mctx = memory->init_batch(*balloc, cparams.n_ubatch, embd_all);
++        mctx = memory->init_batch(*balloc, physical_ubatch, embd_all);
+         if (!mctx) {
+             return -2;
+         }
+@@ -2593,6 +2626,14 @@
+                 }
+             case LLAMA_MEMORY_STATUS_FAILED_PREPARE:
+                 {
++                    // ISWA base/SWA prepare() rolls back tentative cell/head state.
++                    // Retry native geometry once, before any ubatch is applied/computed.
++                    if (physical_ubatch != cparams.n_ubatch) {
++                        mctx.reset();
++                        physical_ubatch = cparams.n_ubatch;
++                        LLAMA_LOG_WARN("%s: decode_microbatch prepare failed, restoring native geometry\n", __func__);
++                        continue;
++                    }
+                     if (!did_optimize) {
+                         did_optimize = true;
+
+diff --git a/src/llama-decode-microbatch-policy.h b/src/llama-decode-microbatch-policy.h
+new file mode 100644
+--- /dev/null
++++ b/src/llama-decode-microbatch-policy.h
+@@ -0,0 +1,40 @@
++#pragma once
++// Research-only helper for a physical microbatch limit. No allocator or model mutation.
++#include "llama-batch.h"
++#include <array>
++#include <cstdint>
++
++namespace llama_decode_microbatch_research {
++inline uint32_t parse_cap(const char *v) {
++    if (!v || !*v) return 0;
++    uint32_t n = 0;
++    for (; *v; ++v) {
++        if (*v < '0' || *v > '9') return 0;
++        n = n * 10 + static_cast<uint32_t>(*v - '0');
++        if (n > 64) return 0;  // bound before a later multiplication
++    }
++    return n;
++}
++// Initially only two equally sized microbatches, each with distinct single-owner
++// output text tokens. The caller supplies model/context eligibility independently;
++// all other shapes retain the configured capacity and the native path.
++inline uint32_t select_limit(
++        const std::vector<llama_batch_ext::token> &rows,
++        uint32_t configured, uint32_t cap, bool eligible) {
++    if (!eligible || cap == 0 || cap > 64 || cap >= configured || rows.size() != size_t(2 * cap)) {
++        return configured;
++    }
++    std::array<bool, LLAMA_MAX_SEQ> seen{};
++    for (const auto &row : rows) {
++        if (!row.output || row.id < 0 || row.has_embd || row.has_state ||
++                row.embd_row >= 0 || row.state_row >= 0 || row.span != 0 ||
++                row.attn_scope != 0 || row.seq_ids.size() != 1) {
++            return configured;
++        }
++        const auto seq = *row.seq_ids.begin();
++        if (seq < 0 || size_t(seq) >= seen.size() || seen[seq]) return configured;
++        seen[seq] = true;
++    }
++    return cap;
++}
++}  // namespace llama_decode_microbatch_research

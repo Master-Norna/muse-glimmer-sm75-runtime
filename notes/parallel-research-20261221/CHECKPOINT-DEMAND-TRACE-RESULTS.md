@@ -1,0 +1,19 @@
+# Multi-turn checkpoint demand and slot portability (2026-12-21 15:34)
+
+## Stock DFlash + checkpoint32 on spare dual 2080 Ti
+Seven turns per arm, actual long synthetic prompt 104259 / 104313 tokens. No vision, F16 single 512K slot, no cache RAM. One cold turn plus six warm turns. All subsequent turns reuse 104249–104250 tokens; two explicit checkpoint restores after 512-token cap and 674/703-token completion. 8/8 retrieval answers exact across arms. Dependency question with caps128/512 is unfinished both arms; at1024 both generate the same wrong audit field (do not represent as correct). Cold wall native103.380s / draft133.962s. Warm sum native66.207s / draft39.584s (-40.2%); total169.587s /173.546s (+2.3%). Warm retrieval three replay wall native median4.101s vs draft2.564s. No broad quality equivalence claim: retrieval reason hashes agree, harder outputs sometimes differ in reasoning/length.
+
+Cold checkpoint n_tokens: 146, 26170, 52194, 78218, 103743, 104242, 104255. Full later checkpoints report pos_min=pos_max-2559 (target positions, not a direct proof of draft coverage); size native78.024MiB, with draft118.048MiB. The pinned source explicitly notes pos_min/pos_max do not prove complete SWA coverage. Checkpoints occur at user-message starts and near prompt end, not every 8192 tokens in this trace.
+
+## Oracle only: interval coverage
+Union for each cold checkpoint and final P=104259. Illustrative 2127 rows, or observed physical target range plus79 guard:
+- 2127-row exact interval union retains9170, skips95089 (91.2%).
+- Observed pos_min with extra79 and final assumed window retains11218, skips93041 (89.2%).
+- Hypothetical 2048-row batches restarted at each checkpoint retain14147, skip90112 (86.4%) in both models; this is not actual batch trace, does not validate logits or state completeness.
+- V5 conservative implementation retains every user-start predecessor region, plus all possible near-end checkpoints, using SWA + twice larger physical ubatch + target rollback +64. No fixed checkpoint schedule assumption.
+
+Pinned source: https://github.com/ggml-org/llama.cpp/blob/79513e8fbb9d1d668b5d5f085789576aa077b061/tools/server/server-context.cpp#L4829-L4919 ; https://github.com/ggml-org/llama.cpp/blob/79513e8fbb9d1d668b5d5f085789576aa077b061/common/speculative.cpp#L1251-L1294 . Process already tolerates certain gaps (pinned multimodal spans; metadata-specific bounded replay clears stale draft on discontinuity), not a novelty claim. V5 explicitly clears stale draft on jump; isolated abort guards require contiguous demand before actual checkpoint and final prompt. Only enables on cold, empty initial draft, text-only single slot, no cache RAM/disk, no shift, all-SWA DFlash2. Warm requests stay stock. Guard only checks position consistency, not numeric correctness. Need compare matched off/on on same binary plus actual acceptance, hashes, checkpoint restore and early divergent replay. Do not deploy unless tested; guard aborts isolated process on unexpected state.
+
+## Slot portability V1
+Native 4172 prompt cold exact wall6.513s. Saved4236 tokens (includes preceding completion), 307734688 bytes incl 3 checkpoints (161.612MiB), save0.551s; erase0.022s; restored4236 in0.336s, all 3 checkpoints loaded. New suffix correct; cached3655, remaining517; wall3.356s. Original arbitrary prompt-256 gate failed and runner stopped before reversed device/long case. This is not a migration failure: no equal warm in-process case was measured, so residual recompute may be native SWA rewind behavior. V2 uses live BETA versus restore BETA from saved ALPHA, then reverse physical device order and restore same BETA. Adds actual 4K,100K,400K, records cold/save/restore/warm costs. Exact answer gate, >=90% reuse at long shapes (diagnostic safety against blindly continuing cold recompute; not proof).
+V2 started15:57:23 on spare GPU2/3. No production change.

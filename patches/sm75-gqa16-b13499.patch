@@ -1,0 +1,82 @@
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+index 7eb4934..85446bf 100644
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -1,3 +1,5 @@
++#include <cstdlib>
++#include <cstdio>
+ #include "common-arch.cuh"
+ #include "common-context.cuh"
+ #include "common-launch.cuh"
+@@ -580,7 +582,22 @@ static void ggml_cuda_flash_attn_ext_mma_f16_switch_ncols2(ggml_backend_cuda_con
+     const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+ 
+     const int ncols2 = ggml_cuda_flash_attn_ext_mma_f16_get_ncols2(cc, dst);
+-
++    // Opt-in SM75 single-query F16 GQA16; preserve the original GQA layout guards.
++    if constexpr (DKQ == 128 && DV == 128 && type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
++        const auto * Q = dst->src[0];
++        const auto * K = dst->src[1];
++        const auto * V = dst->src[2];
++        if (std::getenv("GGML_EXPERIMENT_SM75_GQA16") &&
++                cc == GGML_CUDA_CC_TURING && ncols2 == 8 &&
++                Q->ne[2] == 16*K->ne[2] && Q->ne[1] == 1 &&
++                K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16 && dst->src[5] == nullptr) {
++            if (std::getenv("GGML_EXPERIMENT_SM75_GQA16_TRACE")) {
++                std::fprintf(stderr, "sm75_gqa16: q=1 kv=%lld\n", (long long) K->ne[1]);
++            }
++            ggml_cuda_flash_attn_ext_mma_f16_case<128,128,1,16,GGML_TYPE_F16,GGML_TYPE_F16>(ctx, dst);
++            return;
++        }
++    }
+     switch (ncols2) {
+         case 8:
+             ggml_cuda_flash_attn_ext_mma_f16_switch_ncols1<DKQ, DV, 8, type_K, type_V>(ctx, dst);
+diff --git a/ggml/src/ggml-cuda/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu b/ggml/src/ggml-cuda/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu
+index fcf4114..46da684 100644
+--- a/ggml/src/ggml-cuda/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu
++++ b/ggml/src/ggml-cuda/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu
+@@ -2,5 +2,6 @@
+ 
+ #include "../fattn-mma-f16.cuh"
+ 
++DECL_FATTN_MMA_F16_CASE(128, 128, 1, 16, GGML_TYPE_F16, GGML_TYPE_F16);
+ DECL_FATTN_MMA_F16_CASE(192, 128, 1, 16, GGML_TYPE_F16, GGML_TYPE_F16);
+ DECL_FATTN_MMA_F16_CASE(576, 512, 1, 16, GGML_TYPE_F16, GGML_TYPE_F16);
+diff --git a/ggml/src/ggml-cuda/template-instances/generate_cu_files.py b/ggml/src/ggml-cuda/template-instances/generate_cu_files.py
+index a2c1baf..549d0f7 100755
+--- a/ggml/src/ggml-cuda/template-instances/generate_cu_files.py
++++ b/ggml/src/ggml-cuda/template-instances/generate_cu_files.py
+@@ -111,7 +111,7 @@ for type_k in TYPES_KV_MMA:
+                             continue
+                         if head_size_kq == 576 and ncols2 not in (4, 16, 32): # Deepseek, GLM 4.7 Flash
+                             continue
+-                        if head_size_kq not in (192, 320, 576) and ncols2 in (16, 32):
++                        if head_size_kq not in (192, 320, 576) and ncols2 in (16, 32) and not (head_size_kq == 128 and ncols2 == 16 and ncols == 16):
+                             continue
+                         head_size_v = HEAD_SIZES_V_OVERRIDE.get(head_size_kq, head_size_kq)
+                         f.write(SOURCE_FATTN_MMA_CASE.format(
+diff --git a/tests/test-backend-ops/attention.cpp b/tests/test-backend-ops/attention.cpp
+index 4a68d01..8e117fc 100644
+--- a/tests/test-backend-ops/attention.cpp
++++ b/tests/test-backend-ops/attention.cpp
+@@ -1248,6 +1248,9 @@ bool run_fa_vec_slice(ggml_backend_t backend, ggml_backend_t backend_cpu, const
+ #endif
+ 
+ void add_eval_cases_attention(std::vector<std::unique_ptr<test_case>> & test_cases) {
++    for (int kv : { 2048, 32768, 131072 }) {
++        test_cases.emplace_back(new test_flash_attn_ext(128, 128, 2, {16, 1}, kv, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 2, 1, 3}));
++    }
+     std::default_random_engine rng(0);
+ 
+     for (ggml_type type : {GGML_TYPE_F16, GGML_TYPE_F32}) {
+@@ -2132,6 +2135,9 @@ void add_eval_cases_attention(std::vector<std::unique_ptr<test_case>> & test_cas
+ #endif
+ 
+ void add_perf_cases_attention(std::vector<std::unique_ptr<test_case>> & test_cases) {
++    for (int kv : { 2048, 32768, 131072, 409600 }) {
++        test_cases.emplace_back(new test_flash_attn_ext(128, 128, 2, {16, 1}, kv, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16, {0, 2, 1, 3}));
++    }
+ 
+     // Qwen3.8-Flash-Next pooled indexer prefill.
+     test_cases.emplace_back(new test_lightning_indexer(128, 4, 1088, 1024, 1, 1, GGML_TYPE_F32));

@@ -1,0 +1,58 @@
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -4499,6 +4499,21 @@
+         std::array<int, 4> qos_grants{};
+         std::vector<server_slot *> qos_order;
+         const int32_t qos_room = n_batch - int32_t(batch.size());
++        // Experiment: constrain mixed iterations by a single aggregate prefill budget.
++        // An actual decode row is evidence of latency-sensitive work, regardless of
++        // the sequence's total historical length. No effect on pure prefill/decode.
++        int32_t decode_prefill_budget = 0;
++        if (const char * val = std::getenv("LLAMA_EXPERIMENT_DECODE_PREFILL_BUDGET")) {
++            char * end = nullptr;
++            const long parsed = std::strtol(val, &end, 10);
++            if (end != val && *end == '\0' && parsed >= 1 && parsed <= 2048) {
++                decode_prefill_budget = int32_t(parsed);
++            }
++        }
++        const bool budget_mixed = decode_prefill_budget > 0 &&
++                std::any_of(batch.tokens.begin(), batch.tokens.end(), [](const auto & row) {
++                    return !row.is_prompt;
++                });
+         if (std::getenv("LLAMA_EXPERIMENT_UNIFIED_MIXED_QOS") &&
+                 slots.size() == qos_last.size() && qos_room >= 2 &&
+                 params_base.cont_batching && params_base.kv_unified &&
+@@ -4511,6 +4526,7 @@
+             server_slot * anchor = slot_batched;
+             server_slot * next_short = nullptr;
+             server_slot * next_long = nullptr;
++            server_slot * next_pending = nullptr;
+             const auto choose = [&](server_slot * & best, server_slot & slot) {
+                 if (!best || qos_last[slot.id].committed_epoch < qos_last[best->id].committed_epoch ||
+                         (qos_last[slot.id].committed_epoch == qos_last[best->id].committed_epoch &&
+@@ -4557,17 +4573,23 @@
+                     break;
+                 }
+                 // STARTED may hold the previous task's KV, not committed progress for this one.
+-                if (n <= 0 || n >= slot.n_ctx || (n > 2048 && n < 16384)) {
++                if (n <= 0 || n >= slot.n_ctx || (!budget_mixed && n > 2048 && n < 16384)) {
+                     eligible = false;
+                     break;
+                 }
++                choose(next_pending, slot);
+                 if (n <= 2048) {
+                     choose(next_short, slot);
+                 } else {
+                     choose(next_long, slot);
+                 }
+             }
+-            if (eligible && next_long && (next_short || short_generation)) {
++            if (eligible && budget_mixed && next_pending) {
++                qos_grants[next_pending->id] = std::min(decode_prefill_budget, qos_room);
++                qos_order.push_back(next_pending);
++                qos_iteration = true;
++                qos_planned_task[next_pending->id] = next_pending->task->id;
++            } else if (eligible && next_long && (next_short || short_generation)) {
+                 if (next_short) {
+                     const int32_t reserve = std::min<int32_t>(64, std::max<int32_t>(1, qos_room / 4));
+                     qos_grants[next_short->id] = std::min<int32_t>(next_short->task->n_tokens(), qos_room - reserve);
