@@ -1,4 +1,43 @@
-# Muse Glimmer 1.5 on 2× / 4× RTX 2080 Ti: matched serving records
+# Muse Glimmer SM75 runtime | Nor.na Inference Runtime Series
+
+**Bounded-SWA prefix reuse and responsive long-context agent serving on older GPUs.** The four-card matched synthetic suite finished in 537.01 s instead of 814.87 s (34.1% shorter), using the same model file and hardware. The two-card suite was 36.8% shorter.
+
+| Dimension | Scope |
+| --- | --- |
+| Environment | Muse Glimmer 1.5 30B Q4_K GGUF; two/four RTX 2080 Ti 22 GiB (SM75, no P2P), F16 KV, 512K shared cache, four slots; Linux/CUDA 12.8 |
+| Optimization achieved | 4-GPU 18-group suite: 814.87 → 537.01 s (1.52×); 2-GPU: 1,175.67 → 743.46 s (1.58×); changed-history pair: 127.70 → 50.46 s |
+| Optimization focus | Long-context coding/agent branches with compatible live shared prefixes, rewind/replay, and shorter interactive requests arriving during long prefill |
+
+**Best fit:** an archived, inspectable llama.cpp/ggml serving experiment for repeated compatible histories on older workstations/GPUs; not a generic decode accelerator. The historical runtime binary and patched source are available as an experimental release.
+
+[Series overview and contribution guide](SERIES.md) · [Build](BUILD.md) · [Runtime release](https://github.com/Master-Norna/muse-glimmer-sm75-runtime/releases/tag/muse-sm75-runtime-v0.1.0) · [HF benchmark data](https://huggingface.co/datasets/Master-Norna/muse-glimmer-records) · [Technical discussion](https://discuss.huggingface.co/t/194544)
+
+## Matched results at a glance
+
+| Four-card workload | Stock llama.cpp | Muse runtime | Change |
+| --- | ---: | ---: | ---: |
+| Cold pair | 126.55 s | 51.49 s | 59.3% shorter |
+| Changed history / rewind pair | 127.70 s | 50.46 s | 60.5% shorter |
+| Replay pair | 130.02 s | 52.61 s | 59.5% shorter |
+| Total 18-group synthetic suite | 814.87 s | 537.01 s | 34.1% shorter |
+| 12 warm pairs | 139.68 s | 141.27 s | 1.1% longer |
+| Unrelated four-request group | 87.35 s | 99.67 s | 14.1% longer |
+| Warm median decode | 19.07 tok/s | 18.86 tok/s | 1.1% lower |
+
+Mixed four-request groups: first streamed reasoning of the short request fell from 68.4–83.3 s to 1.82–2.02 s; first visible content from 74.8–90.1 s to 17.8–19.0 s. All 168 task-specific checks across both topologies and arms passed. One fixed-order repetition per arm, not a statistical production traffic estimate. The detailed records and tested controls follow below.
+
+## Related engines and development targets
+
+The following are **author-reported, not locally matched**. They are strong alternatives for token throughput and useful reference points; do not divide their token rates by our mixed long-history suite rate to claim a relative speedup.
+
+| Implementation and source | Reported setting | Published result | Relevance |
+| --- | --- | --- | --- |
+| [T-Engine topology benchmarks](https://github.com/Adamyno/T-Engine/blob/main/docs/TOPOLOGY-BENCHMARKS-SM75.md) | 2 × 2080 Ti 22 GB, PCIe host staging, official Meta INT4, 3 prompts / 256 generated tokens | 65.0 tok/s without draft; 228.6 tok/s DFlash-2 | Direct SM75/no-P2P serving reference; different weight format, prompt and speculation regime |
+| [QEngine Muse implementation](https://github.com/bpx03/QEngine/blob/main/docs/models/muse-glimmer-1.5.md) | 3 × RTX 3090, optional host staging, official INT4 + assistant | 430 tok/s without P2P vs 526 tok/s with P2P; newer architecture | Strong model-specific implementation; includes host-RAM idle conversation retention |
+
+A meaningful next comparison would match the same model representation and long-history workflow, including cache pressure and short-request tail latency. There is no claim of a raw-throughput lead over these engines.
+
+## Detailed evidence and implementation
 
 Records behind the Hugging Face forum thread
 [Serving Muse Glimmer 1.5 on four RTX 2080 Ti GPUs: what helped, and what did not](https://discuss.huggingface.co/t/194544)
