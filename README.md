@@ -4,7 +4,7 @@ Records behind the Hugging Face forum thread
 [Serving Muse Glimmer 1.5 on four RTX 2080 Ti GPUs: what helped, and what did not](https://discuss.huggingface.co/t/194544)
 (topic 194544). The same files are published as a Hugging Face dataset,
 [Master-Norna/muse-glimmer-records](https://huggingface.co/datasets/Master-Norna/muse-glimmer-records)
-(revision `9f591dd`); this repository differs from it only in this README, the `.gitattributes` and `SHA256SUMS`.
+(original records revision `9f591dd`). The historical benchmark files are mirrored here; the runnable runtime release is maintained on GitHub.
 
 All runs use the official [Muse Glimmer 1.5 30B GGUF](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF)
 (Q4_K), [llama.cpp b13499](https://github.com/ggml-org/llama.cpp/tree/79513e8fbb9d1d668b5d5f085789576aa077b061)
@@ -12,6 +12,10 @@ All runs use the official [Muse Glimmer 1.5 30B GGUF](https://huggingface.co/met
 model, no vision projector, no context shift, no KV preemption, low reasoning effort, temperature 0 and seed 42 — on
 2 or 4 RTX 2080 Ti (22 GiB, SM75) GPUs. The suite is synthetic text only: 15 request pairs (cold, 12 warm, rewind,
 replay) and three four-request mixed groups (shared1, unrelated, shared2), 42 requests per arm.
+
+## Download the historical SM75 runtime
+
+[Experimental runtime release: Linux x86-64 / CUDA 12.8 / SM75](https://github.com/Master-Norna/muse-glimmer-records/releases/tag/muse-sm75-runtime-v0.1.0) includes the archived binary components, complete patched source and checksums. See [runtime/README.md](runtime/README.md) for build, launch, dependencies and limitations. No model weights are bundled. This is a llama.cpp derivative, not an independent engine.
 
 ## Headline result
 

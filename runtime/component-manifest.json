@@ -1,0 +1,185 @@
+{
+  "components": {
+    "lib/libggml-base.so.1.3.0": {
+      "needed": [
+        "libgomp.so.1",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "origin": "archived base runtime",
+      "rpath_runpath": [],
+      "sha256": "622d1382d03a8de13bfb0b28b1de18a2a421d05286f96de6d3d9a2c337f0c577",
+      "soname": "libggml-base.so.1"
+    },
+    "lib/libggml-cpu.so.1.3.0": {
+      "needed": [
+        "libggml-base.so.1",
+        "libgomp.so.1",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "origin": "archived base runtime",
+      "rpath_runpath": [
+        "/tmp/build/bin:"
+      ],
+      "sha256": "73a9e5caf0a0d9f97bccc104f9916cae05af5049f09d871d4d5533f197316204",
+      "soname": "libggml-cpu.so.1"
+    },
+    "lib/libggml-cuda.so.1.3.0": {
+      "needed": [
+        "libggml-base.so.1",
+        "libcudart.so.12",
+        "libcublas.so.12",
+        "libcublasLt.so.12",
+        "libcuda.so.1",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "origin": "archived tested overlay",
+      "rpath_runpath": [
+        "/tmp/build/bin:"
+      ],
+      "sha256": "b82cf3e51c966a7b778aeb8654b8683572862de9bd2a229a38dfdb9eb5067504",
+      "soname": "libggml-cuda.so.1"
+    },
+    "lib/libggml.so.1.3.0": {
+      "needed": [
+        "libggml-cpu.so.1",
+        "libggml-cuda.so.1",
+        "libggml-base.so.1",
+        "libstdc++.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "origin": "archived base runtime",
+      "rpath_runpath": [
+        "/tmp/build/bin:"
+      ],
+      "sha256": "ee9863d6a544befa8169e25f85eccdc44519e5d3b63a6e19a77b3dc67f970181",
+      "soname": "libggml.so.1"
+    },
+    "lib/libllama-common.so.1.2.0": {
+      "needed": [
+        "libllama.so.1",
+        "libggml.so.1",
+        "libggml-base.so.1",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "origin": "archived base runtime",
+      "rpath_runpath": [
+        "/tmp/build/bin:"
+      ],
+      "sha256": "006e3197bfaa2f4714497308097c130d89556d101a8ac927cc0276b21cd60f9d",
+      "soname": "libllama-common.so.1"
+    },
+    "lib/libllama-server-impl.so": {
+      "needed": [
+        "libllama-common.so.1",
+        "libmtmd.so.1",
+        "libllama.so.1",
+        "libggml.so.1",
+        "libggml-base.so.1",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "origin": "archived tested overlay",
+      "rpath_runpath": [
+        "/tmp/admission-global-shadow-sm75-7bdrc835/build/bin:"
+      ],
+      "sha256": "bdd39ebdbb081aea070508e851b0cda71b87bc70ce1da9eee28e73a2827087a2",
+      "soname": "libllama-server-impl.so"
+    },
+    "lib/libllama.so.1.2.0": {
+      "needed": [
+        "libggml.so.1",
+        "libggml-base.so.1",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "origin": "archived tested overlay",
+      "rpath_runpath": [
+        "/tmp/admission-global-shadow-sm75-7bdrc835/build/bin:"
+      ],
+      "sha256": "074868e47c6501968e6814da28e8611c7d88028e86654fa160f7570dc5f830b1",
+      "soname": "libllama.so.1"
+    },
+    "lib/libmtmd.so.1.2.0": {
+      "needed": [
+        "libllama.so.1",
+        "libggml.so.1",
+        "libggml-base.so.1",
+        "libstdc++.so.6",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "origin": "archived base runtime",
+      "rpath_runpath": [
+        "/tmp/build/bin:"
+      ],
+      "sha256": "826e22ae57102b28ef2fee060dce8c62af60b08901374de9b63675c9eb6e87fc",
+      "soname": "libmtmd.so.1"
+    },
+    "llama-server": {
+      "needed": [
+        "libllama-server-impl.so",
+        "libstdc++.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6"
+      ],
+      "origin": "archived base runtime",
+      "rpath_runpath": [
+        "/tmp/build/bin:"
+      ],
+      "sha256": "1d749e0e68c68a600b03e8a8474d847133e9efb01e5209f849834675eb2ab3cc",
+      "soname": null
+    }
+  },
+  "external_dependencies": [
+    "ld-linux-x86-64.so.2",
+    "libc.so.6",
+    "libcublas.so.12",
+    "libcublasLt.so.12",
+    "libcuda.so.1",
+    "libcudart.so.12",
+    "libgcc_s.so.1",
+    "libgomp.so.1",
+    "libm.so.6",
+    "libstdc++.so.6"
+  ],
+  "source_tree": "6922d20ffd6fef3db6aa770190787620e2a812e7",
+  "symlinks": {
+    "lib/libggml-base.so": "libggml-base.so.1.3.0",
+    "lib/libggml-base.so.1": "libggml-base.so.1.3.0",
+    "lib/libggml-cpu.so": "libggml-cpu.so.1.3.0",
+    "lib/libggml-cpu.so.1": "libggml-cpu.so.1.3.0",
+    "lib/libggml-cuda.so": "libggml-cuda.so.1.3.0",
+    "lib/libggml-cuda.so.1": "libggml-cuda.so.1.3.0",
+    "lib/libggml.so": "libggml.so.1.3.0",
+    "lib/libggml.so.1": "libggml.so.1.3.0",
+    "lib/libllama-common.so": "libllama-common.so.1.2.0",
+    "lib/libllama-common.so.1": "libllama-common.so.1.2.0",
+    "lib/libllama.so": "libllama.so.1.2.0",
+    "lib/libllama.so.1": "libllama.so.1.2.0",
+    "lib/libmtmd.so": "libmtmd.so.1.2.0",
+    "lib/libmtmd.so.1": "libmtmd.so.1.2.0"
+  },
+  "upstream": "79513e8fbb9d1d668b5d5f085789576aa077b061"
+}
