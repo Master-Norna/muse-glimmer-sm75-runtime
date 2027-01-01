@@ -1,0 +1,37 @@
+{
+  "upstream_pin": "79513e8fbb9d1d668b5d5f085789576aa077b061",
+  "source_release_archive_sha256": "a6fb20025e40a9228504b45081dd1c257e6df35d9a1e5d3fea30328a6817aa6c",
+  "source_files": [
+    {
+      "path": "include/llama.h",
+      "archive_sha256": "67826f8bdc65136d84f04d07f28748e4cf9f306b9e11f7cea819e22852d5dce5",
+      "normalized_lf_sha256": "43439cd1e08eafb1f29d63999a195aa31e8c80d554227d989d58b4f49af0e136"
+    },
+    {
+      "path": "src/llama-context.cpp",
+      "archive_sha256": "5da622e7e4896c72f64ecc376c641647b0622bd6f6918977767a300e406d6a7a",
+      "normalized_lf_sha256": "cfadaca470f511af37a20e6d34a884a534fce5caa338ed8a8aec648108e007aa"
+    },
+    {
+      "path": "tools/server/server-context.cpp",
+      "archive_sha256": "2a47745fcc418d11f6880a6930a166bccd2532e22139bf16295912a1769c596e",
+      "normalized_lf_sha256": "835c4d4f9339cfd78ef269105148f7117adb43b7846e26aaa313db90b422d8e7"
+    }
+  ],
+  "patches": [
+    {
+      "path": "patches/combined-guards-unified-qos-v0-b13499.patch",
+      "sha256": "39d8d95d757a2cc459c343727bda1e954d07647fed4cb286e752debf6cd72ca6"
+    },
+    {
+      "path": "patches/admission-global-shadow-b13499.patch",
+      "sha256": "022d143568f0fcd504eb51de57a8ec5a8d84a30c7f724dd63e4d28b6bc25b963"
+    },
+    {
+      "path": "patches/vision-text-compat-b13499.patch",
+      "sha256": "2e786e0ce47367eb8d19b2fc1af3c5596de4e42e87b8425dd85cfe4ee4ec02de"
+    }
+  ],
+  "validation": "The three released patches applied sequentially to pristine pinned file blobs. All three patched files match the public source archive and original staged source byte-for-byte. No fresh GPU/full build execution.",
+  "prepare_checkout_validation": "Passed on a separate clean pinned checkout: exactly three expected paths changed, all resulting bytes matched the archived source SHA-256."
+}

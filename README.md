@@ -13,9 +13,11 @@ model, no vision projector, no context shift, no KV preemption, low reasoning ef
 2 or 4 RTX 2080 Ti (22 GiB, SM75) GPUs. The suite is synthetic text only: 15 request pairs (cold, 12 warm, rewind,
 replay) and three four-request mixed groups (shared1, unrelated, shared2), 42 requests per arm.
 
-## Download the historical SM75 runtime
+## Source and historical SM75 runtime
 
-[Experimental runtime release: Linux x86-64 / CUDA 12.8 / SM75](https://github.com/Master-Norna/muse-glimmer-records/releases/tag/muse-sm75-runtime-v0.1.0) includes the archived binary components, complete patched source and checksums. See [runtime/README.md](runtime/README.md) for build, launch, dependencies and limitations. No model weights are bundled. This is a llama.cpp derivative, not an independent engine.
+**Browse the deployed C/C++ source:** [overlay/](overlay), [build instructions](BUILD.md), [pinned upstream](UPSTREAM_PIN), and [source proof](provenance/source-manifest.json). The repository now exposes the three modified files from the exact deployed patch stack; the CUDA library is built with the documented upstream SM75/Q4_1 configuration. No new benchmark claim.
+
+[Experimental runtime release: Linux x86-64 / CUDA 12.8 / SM75](https://github.com/Master-Norna/muse-glimmer-sm75-runtime/releases/tag/muse-sm75-runtime-v0.1.0) includes the archived binary components, complete patched source and checksums. See [runtime/README.md](runtime/README.md) for build, launch, dependencies and limitations. No model weights are bundled. This is a llama.cpp derivative, not an independent engine.
 
 ## Headline result
 
