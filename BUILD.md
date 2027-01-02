@@ -1,6 +1,6 @@
 # Muse Glimmer SM75 runtime: build from the reviewable source
 
-The [historical binary and complete patched-source archive](https://github.com/Master-Norna/muse-glimmer-sm75-runtime/releases/tag/muse-sm75-runtime-v0.1.0) remain available. This repository also exposes the three files changed by the deployed patch stack directly under [overlay/](overlay). The source is based on llama.cpp/ggml, not an independent engine.
+The [historical binary and complete patched-source archive](https://github.com/runtime-optimization-for-agents/muse-glimmer-1.5/releases/tag/muse-sm75-runtime-v0.1.0) remain available. This repository also exposes the three files changed by the deployed patch stack directly under [overlay/](overlay). The source is based on llama.cpp/ggml, not an independent engine.
 
 ## Source layout
 

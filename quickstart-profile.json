@@ -13,7 +13,7 @@
     "name": "muse-glimmer-sm75-ubuntu22-x86_64-cuda12.8.tar.gz",
     "size": 71012601,
     "sha256": "d01d61cc3cb5238e0bc763957627aa1a694492ced6d8daaa7bcc85df48358b7a",
-    "url": "https://github.com/Master-Norna/muse-glimmer-sm75-runtime/releases/download/muse-sm75-runtime-v0.1.0/muse-glimmer-sm75-ubuntu22-x86_64-cuda12.8.tar.gz"
+    "url": "https://github.com/runtime-optimization-for-agents/muse-glimmer-1.5/releases/download/muse-sm75-runtime-v0.1.0/muse-glimmer-sm75-ubuntu22-x86_64-cuda12.8.tar.gz"
   },
   "runtime_env": {
     "LLAMA_EXPERIMENT_BOUNDED_SWA_FORK": "1",

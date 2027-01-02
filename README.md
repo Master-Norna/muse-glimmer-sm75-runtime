@@ -7,8 +7,8 @@
 Start the archived llama.cpp/ggml runtime with the tested four-card settings already filled in. The launcher verifies the historical Linux CUDA package and exact official model, checks GPU availability and local API readiness; no manual compiler flags or system installation.
 
 ```bash
-git clone https://github.com/Master-Norna/muse-glimmer-sm75-runtime.git
-cd muse-glimmer-sm75-runtime
+git clone https://github.com/runtime-optimization-for-agents/muse-glimmer-1.5.git
+cd muse-glimmer-1.5
 python3 quickstart.py doctor
 python3 quickstart.py start --model /path/to/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 ```
@@ -29,7 +29,7 @@ Use it for repeated compatible long-context coding/agent branches, changed histo
 
 **Best fit:** an archived, inspectable llama.cpp/ggml serving experiment for repeated compatible histories on older workstations/GPUs; not a generic decode accelerator. The historical runtime binary and patched source are available as an experimental release.
 
-[Series overview and contribution guide](SERIES.md) · [Build](BUILD.md) · [Runtime release](https://github.com/Master-Norna/muse-glimmer-sm75-runtime/releases/tag/muse-sm75-runtime-v0.1.0) · [HF benchmark data](https://huggingface.co/datasets/Master-Norna/muse-glimmer-records) · [Technical discussion](https://discuss.huggingface.co/t/194544)
+[Series overview and contribution guide](SERIES.md) · [Build](BUILD.md) · [Runtime release](https://github.com/runtime-optimization-for-agents/muse-glimmer-1.5/releases/tag/muse-sm75-runtime-v0.1.0) · [HF benchmark data](https://huggingface.co/datasets/Master-Norna/muse-glimmer-records) · [Technical discussion](https://discuss.huggingface.co/t/194544)
 
 ## Matched results at a glance
 
@@ -75,7 +75,7 @@ replay) and three four-request mixed groups (shared1, unrelated, shared2), 42 re
 
 **Browse the deployed C/C++ source:** [overlay/](overlay), [build instructions](BUILD.md), [pinned upstream](UPSTREAM_PIN), and [source proof](provenance/source-manifest.json). The repository now exposes the three modified files from the exact deployed patch stack; the CUDA library is built with the documented upstream SM75/Q4_1 configuration. No new benchmark claim.
 
-[Experimental runtime release: Linux x86-64 / CUDA 12.8 / SM75](https://github.com/Master-Norna/muse-glimmer-sm75-runtime/releases/tag/muse-sm75-runtime-v0.1.0) includes the archived binary components, complete patched source and checksums. See [runtime/README.md](runtime/README.md) for build, launch, dependencies and limitations. No model weights are bundled. This is a llama.cpp derivative, not an independent engine.
+[Experimental runtime release: Linux x86-64 / CUDA 12.8 / SM75](https://github.com/runtime-optimization-for-agents/muse-glimmer-1.5/releases/tag/muse-sm75-runtime-v0.1.0) includes the archived binary components, complete patched source and checksums. See [runtime/README.md](runtime/README.md) for build, launch, dependencies and limitations. No model weights are bundled. This is a llama.cpp derivative, not an independent engine.
 
 ## Headline result
 
