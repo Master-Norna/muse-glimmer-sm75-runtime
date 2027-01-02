@@ -1,6 +1,25 @@
-# Muse Glimmer SM75 runtime | Nor.na Inference Runtime Series
+# Meta Muse Glimmer 1.5 30B (INT4 Q4_K GGUF) | Long-context Agent Runtime
 
 **Bounded-SWA prefix reuse and responsive long-context agent serving on older GPUs.** The four-card matched synthetic suite finished in 537.01 s instead of 814.87 s (34.1% shorter), using the same model file and hardware. The two-card suite was 36.8% shorter.
+
+## Use it
+
+Start the archived llama.cpp/ggml runtime with the tested four-card settings already filled in. The launcher verifies the historical Linux CUDA package and exact official model, checks GPU availability and local API readiness; no manual compiler flags or system installation.
+
+```bash
+git clone https://github.com/Master-Norna/muse-glimmer-sm75-runtime.git
+cd muse-glimmer-sm75-runtime
+python3 quickstart.py doctor
+python3 quickstart.py start --model /path/to/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+```
+
+Or download the exact 15.69 GB GGUF after reviewing the [model license](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF): replace `--model ...` with `--download-model --accept-model-license`. Add `--chat` for terminal chat or point an existing OpenAI-compatible agent at **`http://127.0.0.1:8080/v1`**. See [Quickstart](QUICKSTART.md). This package contains the historical binary; the new launch wrapper has offline tests but is not a new GPU acceptance on another machine.
+
+## When to choose this runtime
+
+Use it for repeated compatible long-context coding/agent branches, changed history, or interactive requests arriving during long prefill on constrained workstations. The four-card changed-history pair took **50.46 s instead of 127.70 s** on our matched suite. A generic fast decode runtime may be better for unrelated conversations or short isolated chat: our warm median decode was not faster than stock. Measurements cover two- and four-card SM75 setups; the currently automated launch recipe is the four-card text-only configuration. Other architectures and vision launch automation are not certified.
+
+## Measured scope
 
 | Dimension | Scope |
 | --- | --- |

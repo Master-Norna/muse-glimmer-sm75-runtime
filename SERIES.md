@@ -21,6 +21,10 @@ Every project's first screen describes three dimensions, in searchable text rath
 
 The rest of the README follows a common order: matched results, actual deployment or acceptance evidence if available, community implementations and comparative context, how to reproduce, architecture/limitations, and contribution links. Preserve negative/control results in the appropriate section without obscuring the useful scenario. Published measurements from other teams are clearly labeled as such; different weights, quantization, topology, context/output limits, decoding or timing definitions are not treated as equal-condition results.
 
+### One-command onboarding
+
+A series project should expose the official model's full commercial/search name and exact checkpoint identifier in its README headline and repository metadata (including useful agent/prefix-cache keywords). Put the user problem, measured absolute improvement and clear best-fit workload before detailed methodology. Provide an obvious local quickstart with read-only preflight, pinned artifact/model, explicit separate weight-license acceptance, resumable verified downloads, safe default settings, local API readiness, and owned-process shutdown. Source previews and historical binaries must remain visibly distinguished; broad GPU compatibility is claimed only when validated. See [Quickstart](QUICKSTART.md) for the shared launcher convention.
+
 ### Source and reproducibility
 
 Use a stable `<model>-<target>-runtime` repository name, descriptive tags, and an upstream pin, `overlay/` or independently buildable source, `patches/` where applicable, `BUILD.md`, `provenance/`, licenses, and checksums. Separate real release binaries from source previews and historical experimental artifacts. Keep raw private histories, credentials, machine-specific secrets, unlicensed binaries and model weights out of the public repository. Preserve upstream attribution; model weights have separate conditions.
